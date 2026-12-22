@@ -1,0 +1,2 @@
+ed9b49969ea9bf06d1be4a1c60258b0296393e92f681f656b069c76ffe534b68  mhs1_dev-0.7.0-marketplace-source.zip
+dd20eca9d32cc287afe4310d8a1a22431145edc6c66bd5d5968a64601a9dd74b  mhs1_dev-0.7.0.zip
