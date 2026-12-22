@@ -1,0 +1,135 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MyHomeServer1 DEV",
+        "description": "Configura il gateway. I dispositivi si aggiungono o importano dal pannello MyHome DEV. Le copie JSON sul Raspberry sono salvate sotto /config/myhome_exports nella cartella scelta.",
+        "data": {
+          "host": "Host",
+          "port": "Porta",
+          "password": "Password",
+          "export_folder": "Cartella esportazioni"
+        }
+      },
+      "reconfigure": {
+        "title": "Connessione MyHomeServer1 DEV",
+        "description": "Lascia vuota la password per conservarla. Verifichiamo la connessione prima di salvare. La cartella esportazioni è relativa a /config/myhome_exports e non modifica i dispositivi configurati.",
+        "data": {
+          "host": "Host",
+          "port": "Porta",
+          "password": "Password",
+          "export_folder": "Cartella esportazioni"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossibile connettersi",
+      "auth_failed": "Autenticazione OpenWebNet non riuscita.",
+      "invalid_host": "Indica un nome host o un indirizzo IPv4 valido.",
+      "invalid_port": "La porta deve essere tra 1 e 65535.",
+      "invalid_export_folder": "Usa una cartella relativa con lettere, numeri, trattini e trattini bassi."
+    },
+    "abort": {
+      "reconfigure_successful": "Connessione verificata e configurazione aggiornata."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dispositivi MHS1 DEV",
+        "description": "Configurati: {configured_count} | Scoperti in memoria: {discovered_count} | Modifiche non salvate: {pending_changes}\n\nDispositivi configurati:\n{devices_preview}\n\nDispositivi scoperti:\n{discovered_preview}\n\nStato: {status}",
+        "data": {
+          "action": "Azione"
+        }
+      },
+      "diagnostics": {
+        "title": "Diagnostica e log temporanei",
+        "description": "Livello attuale: {level}. Minuti residui: {remaining}. Seleziona Normale per interrompere. La modifica si applica subito. Il livello Protocollo include i messaggi applicativi OpenWebNet.",
+        "data": {
+          "level": "Livello dei log",
+          "minutes": "Durata",
+          "where": "Dispositivo"
+        }
+      },
+      "add": {
+        "title": "Aggiungi dispositivo",
+        "data": {
+          "where": "WHERE",
+          "domain": "Tipo entita",
+          "name": "Nome"
+        }
+      },
+      "add_discovered_select": {
+        "title": "Seleziona dispositivo scoperto",
+        "description": "Scegli un dispositivo rilevato da eventi OpenWebNet non ancora configurato.",
+        "data": {
+          "discovered": "Dispositivo scoperto"
+        }
+      },
+      "add_discovered": {
+        "title": "Aggiungi da scoperti",
+        "description": "Origine scoperta: WHERE {where}, WHO {who}.",
+        "data": {
+          "where": "WHERE",
+          "domain": "Tipo entita",
+          "name": "Nome"
+        }
+      },
+      "edit_select": {
+        "title": "Seleziona dispositivo da modificare",
+        "data": {
+          "where": "Dispositivo"
+        }
+      },
+      "edit": {
+        "title": "Modifica dispositivo",
+        "data": {
+          "where": "WHERE",
+          "domain": "Tipo entita",
+          "name": "Nome"
+        }
+      },
+      "delete": {
+        "title": "Elimina dispositivo",
+        "data": {
+          "where": "Dispositivo"
+        }
+      },
+      "import_json": {
+        "title": "Importa JSON",
+        "description": "Ripristina un backup JSON completo. I nuovi indirizzi saranno verificati sul gateway prima del salvataggio.",
+        "data": {
+          "json_payload": "Contenuto JSON"
+        }
+      },
+      "save": {
+        "title": "Verifica dispositivi prima del salvataggio",
+        "description": "Questi dispositivi non hanno superato la verifica sul gateway: {failures}. Nessuna modifica è stata salvata. Puoi riprovare la verifica."
+      }
+    },
+    "error": {
+      "no_devices": "Nessun dispositivo configurato",
+      "where_required": "WHERE obbligatorio",
+      "duplicate_where": "WHERE gia presente",
+      "unsupported_domain": "Tipo entita non supportato",
+      "invalid_log_filter": "Indirizzo non supportato per il filtro diagnostico.",
+      "device_not_found": "Dispositivo non trovato",
+      "no_discovered": "Nessun dispositivo scoperto in memoria",
+      "path_required": "Percorso obbligatorio",
+      "restore_required": "Elenco non disponibile. Incolla un backup JSON completo e non vuoto. Controlla i dispositivi prima di salvare. Per riprovare la lettura, chiudi e riapri le opzioni.",
+      "json_required": "Contenuto JSON obbligatorio",
+      "invalid_json": "JSON non valido",
+      "invalid_devices_payload": "Controlla la lista, gli indirizzi univoci e i tipi light o switch",
+      "reimport_failed": "Import da file non riuscito",
+      "export_failed": "Export file non riuscito",
+      "verification_failed": "Alcuni dispositivi non hanno restituito uno stato valido."
+    },
+    "abort": {
+      "runtime_unavailable": "Avvia la configurazione DEV prima di attivare i log.",
+      "reload_failed": "Dispositivi salvati. Ricaricamento non riuscito. Controlla i registri di Home Assistant.",
+      "devices_changed": "Elenco aggiornato da un’altra sessione. Riapri le opzioni prima di modificare i dispositivi.",
+      "save_failed": "Salvataggio opzioni non riuscito",
+      "use_panel": "Per importare o esportare una configurazione apri il pannello MyHome DEV, sezione Dispositivi."
+    }
+  }
+}
