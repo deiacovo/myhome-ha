@@ -39,12 +39,18 @@ class MyHomeServer1Panel extends HTMLElement {
     this.monitorKind = "";
     this.monitorTimer = null;
     this.monitorGeneration = 0;
+    this.liveTimer = null;
+    this.liveGeneration = 0;
+    this.liveRunning = false;
+    this.liveError = "";
     this.entryGeneration = 0;
   }
 
   set hass(value) {
     this._hass = value;
     if (value?.connected === false && this.monitor) this.closeMonitor();
+    if (value?.connected === false) this.stopDiagnosticsLive();
+    else if (this.isConnected && this.view === "diagnostics" && this.data && !this.loading) this.startDiagnosticsLive();
     if (!this.data && !this.loading && !this.error) this.load();
     if (this.data && !this.editing) this.updateStates();
   }
@@ -54,6 +60,7 @@ class MyHomeServer1Panel extends HTMLElement {
 
   async load(entryId) {
     if (this.loading) return;
+    this.stopDiagnosticsLive();
     if (entryId && this.data && entryId !== this.data.entry_id) {
       this.entryGeneration++;
       this.closeMonitor();
@@ -84,6 +91,7 @@ class MyHomeServer1Panel extends HTMLElement {
     } finally {
       this.loading = false;
       this.render();
+      this.startDiagnosticsLive();
     }
   }
 
@@ -429,7 +437,41 @@ class MyHomeServer1Panel extends HTMLElement {
     }
   }
 
-  disconnectedCallback() { this.closeMonitor(); }
+  connectedCallback() { this.startDiagnosticsLive(); }
+
+  disconnectedCallback() { this.stopDiagnosticsLive(); this.closeMonitor(); }
+
+  stopDiagnosticsLive() {
+    clearTimeout(this.liveTimer);
+    this.liveTimer = null;
+    this.liveGeneration++;
+    this.liveRunning = false;
+    this.liveError = "";
+  }
+
+  startDiagnosticsLive() {
+    if (this.liveRunning || !this.isConnected || this.view !== "diagnostics" || !this.data || this.loading || !this._hass || this._hass.connected === false) return;
+    this.liveRunning = true;
+    const generation = this.liveGeneration;
+    const entryId = this.data.entry_id;
+    const poll = async () => {
+      try {
+        const result = await this._hass.callWS({type:"myhomeserver1/diagnostics_live", entry_id:entryId});
+        if (generation !== this.liveGeneration || this.data?.entry_id !== entryId) return;
+        this.data.diagnostics = result.diagnostics;
+        this.data.connected = result.connected;
+        this.liveError = "";
+        this.updateDiagnosticsDisplay();
+      } catch (_) {
+        if (generation !== this.liveGeneration || this.data?.entry_id !== entryId) return;
+        this.liveError = "Aggiornamento diagnostica non riuscito. Nuovo tentativo in corso.";
+        this.updateDiagnosticsDisplay();
+      } finally {
+        if (generation === this.liveGeneration) this.liveTimer = setTimeout(poll, 1000);
+      }
+    };
+    poll();
+  }
 
   async closeMonitor() {
     clearTimeout(this.monitorTimer);
@@ -485,7 +527,6 @@ class MyHomeServer1Panel extends HTMLElement {
       }
       this.monitorEvents = this.monitorEvents.slice(-500);
       if (!this.monitorPaused) this.monitorVisible = [...this.monitorEvents];
-      if (result.diagnostics) this.data.diagnostics = result.diagnostics;
       this.error = "";
       if (result.active) {
         clearTimeout(this.monitorTimer);
@@ -545,11 +586,13 @@ class MyHomeServer1Panel extends HTMLElement {
     if (target) {
       const scroll = target.scrollTop;
       const open = new Set([...target.querySelectorAll("details[open]")].map(e => e.dataset.monitorSeq));
+      const focusedSeq = this.shadowRoot.activeElement?.closest("#monitor-events details")?.dataset.monitorSeq;
       const content = fresh.querySelector("#monitor-events").innerHTML;
       if (target.dataset.content !== content) {
         target.innerHTML = content;
         target.dataset.content = content;
         target.querySelectorAll("details").forEach(e => { e.open = open.has(e.dataset.monitorSeq); });
+        if (focusedSeq) [...target.querySelectorAll("details")].find(e => e.dataset.monitorSeq === focusedSeq)?.querySelector("summary")?.focus({preventScroll:true});
         target.scrollTop = scroll;
       }
     }
@@ -568,6 +611,9 @@ class MyHomeServer1Panel extends HTMLElement {
     }
     const duration = current.querySelector("#monitor-duration");
     if (duration) duration.disabled = Boolean(this.monitor?.active || this.monitorRequest);
+  }
+
+  updateDiagnosticsDisplay() {
     const cards = this.shadowRoot.querySelector("#monitor-cards");
     if (cards) cards.innerHTML = this.monitorCards();
     const connection = this.shadowRoot.querySelector("#monitor-connection");
@@ -576,6 +622,13 @@ class MyHomeServer1Panel extends HTMLElement {
       tempDiagnostics.innerHTML = this.diagnosticsView();
       connection.innerHTML = tempDiagnostics.querySelector("#monitor-connection").innerHTML;
     }
+    const gateway = this.shadowRoot.querySelector(".gateway-status");
+    if (gateway) {
+      gateway.textContent = `Gateway ${this.data.connected ? "connesso" : "non connesso"}`;
+      gateway.classList.toggle("connected", Boolean(this.data.connected));
+    }
+    const error = this.shadowRoot.querySelector("#live-error");
+    if (error) error.textContent = this.liveError;
   }
 
   monitorCards() {
@@ -595,7 +648,7 @@ class MyHomeServer1Panel extends HTMLElement {
     const log = this.data.logging || {};
     const diag = this.data.diagnostics || {};
     const counters = diag.counters || {};
-    return `<div class="stats monitor-cards" id="monitor-cards">${this.monitorCards()}</div>` + this.monitorView() + `<div class="grid"><form class="panel" id="log-form"><div class="panel-head"><h2>Log per SSH</h2><button type="button" data-action="refresh">Aggiorna</button></div><p>Livello attuale <strong>${escapeHtml(log.level || "normal")}</strong> · tempo residuo ${Math.ceil((log.remaining_seconds || 0) / 60)} min</p>
+    return `<p id="live-error" class="error" role="status">${escapeHtml(this.liveError)}</p><div class="stats monitor-cards" id="monitor-cards">${this.monitorCards()}</div>` + this.monitorView() + `<div class="grid"><form class="panel" id="log-form"><div class="panel-head"><h2>Log per SSH</h2><button type="button" data-action="refresh">Aggiorna</button></div><p>Livello attuale <strong>${escapeHtml(log.level || "normal")}</strong> · tempo residuo ${Math.ceil((log.remaining_seconds || 0) / 60)} min</p>
       <label>Livello<select name="level"><option value="normal">Normale</option><option value="detailed" ${log.level === "detailed" ? "selected" : ""}>Dettagliato</option><option value="protocol" ${log.level === "protocol" ? "selected" : ""}>Protocollo</option></select></label>
       <label>Durata<select name="minutes"><option value="15">15 minuti</option><option value="30">30 minuti</option><option value="60">60 minuti</option></select></label>
       <label>Dispositivo<select name="where"><option value="">Tutti i dispositivi</option>${this.data.devices.map((item) => `<option value="${escapeHtml(item.where)}" ${item.where === log.where ? "selected" : ""}>${escapeHtml(item.name)} · ${escapeHtml(item.where)}</option>`).join("")}</select></label>
@@ -847,7 +900,7 @@ class MyHomeServer1Panel extends HTMLElement {
     root.querySelector("#bulk-area")?.addEventListener("change", event => { this.bulkDraft.area = event.target.value; });
     root.querySelector("#bulk-form")?.addEventListener("submit", event => { event.preventDefault(); if (event.currentTarget.reportValidity()) this.saveBulk(); });
     root.querySelector('[data-action="undo-bulk"]')?.addEventListener("click", () => this.saveBulk(true));
-    root.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => { if(this.view === "diagnostics" && button.dataset.view !== "diagnostics") this.closeMonitor(); this.view = button.dataset.view; this.notice = ""; this.render(); }));
+    root.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => { if(this.view === "diagnostics" && button.dataset.view !== "diagnostics") { this.stopDiagnosticsLive(); this.closeMonitor(); } this.view = button.dataset.view; this.notice = ""; this.render(); this.startDiagnosticsLive(); }));
     root.querySelectorAll("[data-monitor]").forEach(button => button.addEventListener("click", () => {
       const action = button.dataset.monitor;
       if (action === "pause") { this.monitorPaused = !this.monitorPaused; if (!this.monitorPaused) this.monitorVisible = [...this.monitorEvents]; this.render(); }

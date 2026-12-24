@@ -298,6 +298,29 @@ async def ws_get(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({
+    "type": "myhomeserver1/diagnostics_live", vol.Required("entry_id"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_diagnostics_live(hass, connection, msg) -> None:
+    """Read the current diagnostic snapshot without starting a monitor."""
+    try:
+        entry = _entry(hass, msg["entry_id"])
+        runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        controller = runtime.controller if runtime else None
+        result = {
+            "diagnostics": controller.diagnostics.report() if controller else None,
+            "connected": bool(controller and controller.connected),
+        }
+    except PanelError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+    except Exception:
+        connection.send_error(msg["id"], "load_failed", "Lettura della diagnostica non riuscita.")
+    else:
+        connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({
     "type": "myhomeserver1/save", vol.Required("entry_id"): str,
     vol.Required("revision"): str, vol.Required("devices"): list,
     vol.Optional("confirm_empty", default=False): bool,
@@ -546,10 +569,10 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     await panel_custom.async_register_panel(
         hass, frontend_url_path="myhomeserver1", webcomponent_name="myhomeserver1-panel",
         sidebar_title="MyHome", sidebar_icon="mdi:home-automation",
-        module_url="/myhomeserver1_panel/panel.js?v=0.9.0", require_admin=True,
+        module_url="/myhomeserver1_panel/panel.js?v=0.9.1", require_admin=True,
         config_panel_domain=DOMAIN,
     )
     for handler in (ws_get, ws_save, ws_log, ws_preview, ws_import, ws_export, ws_read_export,
-                    ws_discovery_ignore, ws_scan, ws_scan_cancel, ws_monitor):
+                    ws_discovery_ignore, ws_scan, ws_scan_cancel, ws_monitor, ws_diagnostics_live):
         websocket_api.async_register_command(hass, handler)
     hass.data[_DATA] = True

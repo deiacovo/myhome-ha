@@ -1,6 +1,6 @@
 # BTicino MyHomeServer1
 
-Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.9.0**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
+Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.9.1**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
 
 ## Prima di iniziare
 
@@ -8,7 +8,7 @@ Servono un'installazione Home Assistant accessibile, un gateway raggiungibile e 
 
 ## Installazione manuale da ZIP
 
-1. Scaricare `myhomeserver1-0.9.0.zip` e aprirlo sul proprio computer.
+1. Scaricare `myhomeserver1-0.9.1.zip` e aprirlo sul proprio computer.
 2. Copiare la cartella `custom_components/myhomeserver1` del pacchetto nella cartella di configurazione di Home Assistant, ottenendo `<config>/custom_components/myhomeserver1/manifest.json`.
 3. Riavviare Home Assistant.
 4. In **Impostazioni → Dispositivi e servizi**, aggiungere e configurare **BTicino MyHomeServer1 (OpenWebNet)** con i dati del gateway. Aprire quindi **MyHome**.
