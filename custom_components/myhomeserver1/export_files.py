@@ -12,7 +12,7 @@ from uuid import uuid4
 
 
 MAX_EXPORT_BYTES = 2 * 1024 * 1024
-DEFAULT_FOLDER = "mhs1_dev"
+DEFAULT_FOLDER = "myhomeserver1"
 _COMPONENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 _FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,179}\.json\Z")
 _RESERVED = {"CON", "PRN", "AUX", "NUL"} | {

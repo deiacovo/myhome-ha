@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "MyHomeServer1 DEV",
-        "description": "Configura il gateway. I dispositivi si aggiungono o importano dal pannello MyHome DEV. Le copie JSON sul Raspberry sono salvate sotto /config/myhome_exports nella cartella scelta.",
+        "title": "MyHomeServer1",
+        "description": "Configura il gateway. I dispositivi si aggiungono o importano dal pannello MyHome. Le copie JSON sul Raspberry sono salvate sotto /config/myhome_exports nella cartella scelta.",
         "data": {
           "host": "Host",
           "port": "Porta",
@@ -12,7 +12,7 @@
         }
       },
       "reconfigure": {
-        "title": "Connessione MyHomeServer1 DEV",
+        "title": "Connessione MyHomeServer1",
         "description": "Lascia vuota la password per conservarla. Verifichiamo la connessione prima di salvare. La cartella esportazioni è relativa a /config/myhome_exports e non modifica i dispositivi configurati.",
         "data": {
           "host": "Host",
@@ -36,7 +36,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Dispositivi MHS1 DEV",
+        "title": "Dispositivi MHS1",
         "description": "Configurati: {configured_count} | Scoperti in memoria: {discovered_count} | Modifiche non salvate: {pending_changes}\n\nDispositivi configurati:\n{devices_preview}\n\nDispositivi scoperti:\n{discovered_preview}\n\nStato: {status}",
         "data": {
           "action": "Azione"
@@ -125,11 +125,11 @@
       "verification_failed": "Alcuni dispositivi non hanno restituito uno stato valido."
     },
     "abort": {
-      "runtime_unavailable": "Avvia la configurazione DEV prima di attivare i log.",
+      "runtime_unavailable": "Avvia la configurazione prima di attivare i log.",
       "reload_failed": "Dispositivi salvati. Ricaricamento non riuscito. Controlla i registri di Home Assistant.",
       "devices_changed": "Elenco aggiornato da un’altra sessione. Riapri le opzioni prima di modificare i dispositivi.",
       "save_failed": "Salvataggio opzioni non riuscito",
-      "use_panel": "Per importare o esportare una configurazione apri il pannello MyHome DEV, sezione Dispositivi."
+      "use_panel": "Per importare o esportare una configurazione apri il pannello MyHome, sezione Dispositivi."
     }
   }
 }

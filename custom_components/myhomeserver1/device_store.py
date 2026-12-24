@@ -29,7 +29,7 @@ class EntryStorageState:
 
     def ensure_present(self) -> None:
         if self.removed:
-            raise ValueError("MHS1 DEV config entry has been removed")
+            raise ValueError("MHS1 config entry has been removed")
 
 
 def entry_storage_state(hass: HomeAssistant, entry_id: str) -> EntryStorageState:
@@ -66,14 +66,14 @@ async def async_load_entry_devices(hass: HomeAssistant, entry: ConfigEntry) -> l
         stored = await store.async_load()
         if stored is not None:
             if not isinstance(stored, dict):
-                raise ValueError("Invalid MHS1 DEV storage")
+                raise ValueError("Invalid MHS1 storage")
             return normalize_devices(stored.get("devices"))
 
         # HA can return None on first use or after quarantining corrupt storage.
         registry = er.async_get(hass)
         entries = er.async_entries_for_config_entry(registry, entry.entry_id)
         if any(entity.platform == DOMAIN for entity in entries):
-            raise ValueError("Missing MHS1 DEV storage for registered entities. Restore the device list.")
+            raise ValueError("Missing MHS1 storage for registered entities. Restore the device list.")
 
         path = entry.data.get(CONF_DEVICES_PATH)
         if path is None or path == "":

@@ -76,7 +76,7 @@ def register_gateway_command(hass):
         entry_id = msg["entry_id"]
         entry = manager.async_get_entry(entry_id)
         if entry is None or entry.domain != DOMAIN or entry.disabled_by is not None:
-            connection.send_error(msg["id"], "not_found", "Configurazione DEV non disponibile.")
+            connection.send_error(msg["id"], "not_found", "Configurazione non disponibile.")
             return
 
         async with entry_lock(hass, entry_id):
@@ -90,7 +90,9 @@ def register_gateway_command(hass):
                     connection.send_error(msg["id"], "conflict", "Configurazione cambiata. Ricarica.")
                     return
                 changed = manager.async_update_entry(
-                    entry, data={**previous, **updates}, title=f"MHS1 DEV {updates[CONF_HOST]}"
+                    entry,
+                    data={**previous, **updates},
+                    title=f"MHS1 {updates[CONF_HOST]}",
                 )
                 if changed and not await manager.async_reload(entry_id):
                     connection.send_error(msg["id"], "reload_failed", "Dati salvati. Ricaricamento fallito.")

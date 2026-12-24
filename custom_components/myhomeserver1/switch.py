@@ -49,7 +49,7 @@ class Mhs1Switch(SwitchEntity):
     def __init__(self, entry_id: str, where: str, name: str) -> None:
         self._entry_id = entry_id
         self._where = where
-        self._attr_name = f"DEV {name}"
+        self._attr_name = name
 
         self._state: str | None = None
         self._unsub = None

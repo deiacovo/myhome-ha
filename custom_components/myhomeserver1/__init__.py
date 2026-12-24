@@ -72,7 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         devices = await async_load_entry_devices(hass, entry)
     except Exception as err:
-        raise ConfigEntryNotReady(f"Cannot load MHS1 DEV devices: {err}") from err
+        raise ConfigEntryNotReady(f"Cannot load MHS1 devices: {err}") from err
 
     rt = await async_create_runtime(
         hass,

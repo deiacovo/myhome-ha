@@ -1,4 +1,4 @@
-DOMAIN = "mhs1_dev"
+DOMAIN = "myhomeserver1"
 
 CONF_HOST = "host"
 CONF_PORT = "port"
