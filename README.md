@@ -1,6 +1,6 @@
 # BTicino MyHomeServer1
 
-Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.8.0**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
+Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.9.0**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
 
 ## Prima di iniziare
 
@@ -8,7 +8,7 @@ Servono un'installazione Home Assistant accessibile, un gateway raggiungibile e 
 
 ## Installazione manuale da ZIP
 
-1. Scaricare `myhomeserver1-0.8.0.zip` e aprirlo sul proprio computer.
+1. Scaricare `myhomeserver1-0.9.0.zip` e aprirlo sul proprio computer.
 2. Copiare la cartella `custom_components/myhomeserver1` del pacchetto nella cartella di configurazione di Home Assistant, ottenendo `<config>/custom_components/myhomeserver1/manifest.json`.
 3. Riavviare Home Assistant.
 4. In **Impostazioni → Dispositivi e servizi**, aggiungere e configurare **BTicino MyHomeServer1 (OpenWebNet)** con i dati del gateway. Aprire quindi **MyHome**.
@@ -19,6 +19,10 @@ Servono un'installazione Home Assistant accessibile, un gateway raggiungibile e 
 Il dominio è cambiato. Prima di sostituire la versione precedente, crea un backup completo ed esporta i dispositivi dal pannello MyHome. Disabilita la configurazione precedente per evitare due connessioni allo stesso gateway. Gli ID delle vecchie entità restano occupati finché la configurazione è presente.
 
 Per partire con gli ID liberi, rimuovi la configurazione precedente dopo aver verificato il backup e l'esportazione. La rimozione elimina le personalizzazioni associate alle entità. Installa la nuova versione come indicato sopra, configura il gateway e importa il JSON dal pannello. Verifica gli ID usati da automazioni e dashboard.
+
+## Dispositivi per stanza
+
+Cerca per nome, stanza o indirizzo. Tocca una riga per selezionarla o il titolo della stanza per selezionare i dispositivi visibili in quella stanza. La selezione resta attiva cambiando filtro. Con **Assegna stanza** controlla il riepilogo, scegli la destinazione e conferma. **Ripristina** recupera le stanze precedenti dopo l'assegnazione. Per cambiare un singolo dispositivo usa **Modifica**.
 
 ## Uso
 

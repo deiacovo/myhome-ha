@@ -22,6 +22,9 @@ class MyHomeServer1Panel extends HTMLElement {
     this.importDraft = null;
     this.busy = false;
     this.showIgnored = false;
+    this.selection = new Set();
+    this.bulkDraft = null;
+    this.bulkUndo = null;
     this.discoverySelection = new Set();
     this.discoveryDraft = null;
     this.scanning = false;
@@ -59,15 +62,22 @@ class MyHomeServer1Panel extends HTMLElement {
       this.importDraft = null;
       this.discoveryDraft = null;
       this.discoverySelection.clear();
+      this.selection.clear();
+      this.bulkDraft = null;
+      this.bulkUndo = null;
       this.data = null;
     }
     this.loading = true;
     this.render();
     try {
+      const previousData = this.data;
       this.data = await this._hass.callWS({
         type: "myhomeserver1/get",
         ...(entryId ? { entry_id: entryId } : {}),
       });
+      if (previousData && (previousData.entry_id !== this.data.entry_id || previousData.revision !== this.data.revision)) {
+        this.selection.clear(); this.bulkDraft = null; this.bulkUndo = null;
+      }
       this.error = "";
     } catch (error) {
       this.error = this.message(error);
@@ -154,10 +164,12 @@ class MyHomeServer1Panel extends HTMLElement {
         devices,
         confirm_empty: devices.length === 0,
       });
+      const editedWhere = this.editing.original ? this.editing.device.where : null;
       this.editing = null;
       await this.load(this.data.entry_id);
       this.notice = result.reloaded ? "Configurazione salvata." : "Configurazione salvata. Ricaricamento non riuscito.";
       this.error = "";
+      this.returnFocusWhere = editedWhere;
     } catch (error) {
       this.error = this.message(error);
       this.editError = this.error;
@@ -195,27 +207,97 @@ class MyHomeServer1Panel extends HTMLElement {
       (this.data.areas || []).map((area) => `<option value="${escapeHtml(area.area_id)}" ${area.area_id === selected ? "selected" : ""}>${escapeHtml(area.name)}</option>`).join("");
   }
 
-  devicesView() {
-    const devices = this.data.devices.filter((device) => {
+  visibleDevices() {
+    return this.data.devices.filter((device) => {
       const state = this.state(device);
-      return (!this.query || `${device.name} ${device.where}`.toLocaleLowerCase().includes(this.query.toLocaleLowerCase()))
+      const areaName = (this.data.areas || []).find((item) => item.area_id === device.area_id)?.name || "Non assegnata";
+      return (!this.query.trim() || `${device.name} ${device.where} ${areaName}`.toLocaleLowerCase("it").includes(this.query.trim().toLocaleLowerCase("it")))
         && (!this.type || device.domain === this.type)
         && (!this.availability || (this.availability === "available") === (state !== "Non disponibile"))
         && (!this.area || device.area_id === this.area);
     });
+  }
+
+  devicesView() {
+    const devices = this.visibleDevices();
     devices.sort((a, b) => String(a[this.sort]).localeCompare(String(b[this.sort]), "it", { numeric: true }));
-    const rows = devices.map((device) => {
+    const groups = new Map();
+    for (const device of devices) {
       const area = (this.data.areas || []).find((item) => item.area_id === device.area_id);
-      return `<tr><td><ha-icon icon="mdi:${device.domain === "light" ? "lightbulb" : "power-socket-eu"}" aria-hidden="true"></ha-icon> <strong>${escapeHtml(device.name)}</strong></td><td data-label="Area">${escapeHtml(area?.name || "Non assegnata")}</td><td data-label="Tipo">${device.domain === "light" ? "Luce" : "Interruttore"}</td><td data-label="WHERE">${escapeHtml(device.where)}</td><td data-label="Stato"><span class="pill" data-status="${escapeHtml(this.state(device))}" data-state="${escapeHtml(device.where)}">${escapeHtml(this.state(device))}</span></td><td><button data-edit="${escapeHtml(device.where)}" aria-label="Modifica ${escapeHtml(device.name)}">Modifica</button></td></tr>`;
+      const key = area?.area_id || "";
+      if (!groups.has(key)) groups.set(key, { name: area?.name || "Non assegnata", devices: [] });
+      groups.get(key).devices.push(device);
+    }
+    const rows = [...groups.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "it")).map(([key, group]) => {
+      const allSelected = group.devices.every(device => this.selection.has(device.where));
+      const items = group.devices.map((device) => `<div class="room-device ${this.selection.has(device.where) ? "selected-row" : ""}" role="button" tabindex="0" aria-pressed="${this.selection.has(device.where)}" aria-label="Seleziona ${escapeHtml(device.name)}, ${escapeHtml(group.name)}" data-select-device="${escapeHtml(device.where)}"><div class="room-device-main"><ha-icon icon="mdi:${device.domain === "light" ? "lightbulb" : "power-socket-eu"}" aria-hidden="true"></ha-icon><div><strong>${escapeHtml(device.name)}</strong><small>${device.domain === "light" ? "Luce" : "Interruttore"}</small></div></div><span>Indirizzo ${escapeHtml(device.where)}</span><span class="pill" data-status="${escapeHtml(this.state(device))}" data-state="${escapeHtml(device.where)}">${escapeHtml(this.state(device))}</span><button data-edit="${escapeHtml(device.where)}" aria-label="Modifica ${escapeHtml(device.name)}, ${escapeHtml(group.name)}">Modifica</button></div>`).join("");
+      return `<section aria-label="${escapeHtml(group.name)}"><div class="room-head ${allSelected ? "room-selected" : ""}" role="button" tabindex="0" aria-pressed="${allSelected}" aria-label="Seleziona dispositivi visibili in ${escapeHtml(group.name)}" data-select-room="${escapeHtml(key)}"><ha-icon icon="mdi:home-outline" aria-hidden="true"></ha-icon><strong>${escapeHtml(group.name)}</strong><span>· ${group.devices.length} ${group.devices.length === 1 ? "dispositivo" : "dispositivi"}</span><span class="selection-label">${allSelected ? "Deseleziona stanza" : "Seleziona stanza"}</span></div>${items}</section>`;
     }).join("");
     return `<div class="stats"><article><button class="stat-button" data-availability-filter="" aria-pressed="${this.availability === ""}"><strong>${this.data.devices.length}</strong><span>Dispositivi</span></button></article><article><button class="stat-button" data-availability-filter="available" aria-pressed="${this.availability === "available"}"><strong id="available-count">${this.data.devices.filter((d) => this.state(d) !== "Non disponibile").length}</strong><span>Disponibili</span></button></article><article><button class="stat-button" data-availability-filter="unavailable" aria-pressed="${this.availability === "unavailable"}"><strong id="unavailable-count">${this.data.devices.filter((d) => this.state(d) === "Non disponibile").length}</strong><span>Non disponibili</span></button></article></div>
-      <section class="panel devices-panel"><div class="panel-head"><div><h2>Dispositivi</h2><p>Consulta e modifica i dispositivi configurati.</p></div><div class="actions"><details class="transfer"><summary>Importa / esporta</summary><div class="transfer-menu"><button data-action="download">Scarica JSON</button><button data-action="export">Esporta sul Raspberry</button><button data-action="import">Importa JSON</button><button data-action="import-raspberry">Importa dal Raspberry</button><input id="import-file" type="file" accept=".json,application/json" hidden></div></details><button class="primary" data-action="add">Aggiungi dispositivo</button></div></div>
-      <div class="filters"><label><span class="sr">Cerca dispositivo</span><input id="search" type="search" placeholder="Cerca per nome o indirizzo" value="${escapeHtml(this.query)}"></label>
+      <section class="panel devices-panel"><div class="panel-head"><div><h2>Dispositivi</h2><p>Consulta e organizza i dispositivi configurati, stanza per stanza.</p></div><div class="actions"><details class="transfer"><summary>Importa / esporta</summary><div class="transfer-menu"><button data-action="download">Scarica JSON</button><button data-action="export">Esporta sul Raspberry</button><button data-action="import">Importa JSON</button><button data-action="import-raspberry">Importa dal Raspberry</button><input id="import-file" type="file" accept=".json,application/json" hidden></div></details><button class="primary" data-action="add">Aggiungi dispositivo</button></div></div>
+      <div class="filters"><label><span class="sr">Cerca dispositivo</span><input id="search" type="search" placeholder="Cerca nome, indirizzo o area" value="${escapeHtml(this.query)}"></label>
       <label><span class="sr">Tipo</span><select id="type"><option value="">Tutti i tipi</option><option value="light" ${this.type === "light" ? "selected" : ""}>Luci</option><option value="switch" ${this.type === "switch" ? "selected" : ""}>Interruttori</option></select></label>
       <label><span class="sr">Disponibilità</span><select id="availability"><option value="">Tutti gli stati</option><option value="available" ${this.availability === "available" ? "selected" : ""}>Disponibili</option><option value="unavailable" ${this.availability === "unavailable" ? "selected" : ""}>Non disponibili</option></select></label>
       <label><span class="sr">Ordina</span><select id="sort"><option value="name" ${this.sort === "name" ? "selected" : ""}>Ordina per nome</option><option value="where" ${this.sort === "where" ? "selected" : ""}>Ordina per indirizzo</option><option value="domain" ${this.sort === "domain" ? "selected" : ""}>Ordina per tipo</option></select></label><label><span class="sr">Area</span><select id="area"><option value="">Tutte le aree</option>${(this.data.areas || []).map((item) => `<option value="${escapeHtml(item.area_id)}" ${this.area === item.area_id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></label></div>
-      <table><thead><tr><th>Dispositivo</th><th>Area</th><th>Tipo</th><th>WHERE</th><th>Stato</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-      ${rows ? "" : '<p class="empty">Nessun dispositivo corrisponde alla ricerca.</p>'}<p class="caption">${devices.length} di ${this.data.devices.length} dispositivi</p></section>`;
+      <div class="room-list">${rows || '<div class="empty"><strong>Nessun dispositivo trovato</strong><p>Prova a cambiare ricerca o filtri.</p><button type="button" data-action="clear-filters">Cancella filtri</button></div>'}</div><p class="caption" role="status" aria-live="polite">${devices.length} di ${this.data.devices.length} dispositivi</p></section>${this.selection.size ? `<div class="selection-bar" role="region" aria-label="Selezione dispositivi"><div><strong>${this.selection.size} ${this.selection.size === 1 ? "dispositivo selezionato" : "dispositivi selezionati"}</strong><small>${[...this.selection].filter(where => !devices.some(device => device.where === where)).length} fuori dai risultati</small></div><button data-action="clear-selection">Deseleziona tutti</button><button class="primary" data-action="assign-room">Assegna stanza</button></div>` : ""}${this.bulkUndo ? `<div class="bulk-undo" role="status">Assegnazione completata. <button data-action="undo-bulk" ${this.busy ? "disabled" : ""}>Ripristina</button></div>` : ""}`;
+  }
+
+  bulkEditor() {
+    if (!this.bulkDraft) return "";
+    const selected = this.data.devices.filter(device => this.selection.has(device.where));
+    return `<dialog aria-labelledby="bulk-title"><form id="bulk-form"><h2 id="bulk-title">Assegna a una stanza</h2><p>Controlla la selezione e scegli la stanza di destinazione.</p><h3>${selected.length} dispositivi selezionati</h3><div class="bulk-review" data-bulk-review>${selected.map(device => `<div><span><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml((this.data.areas || []).find(area => area.area_id === device.area_id)?.name || "Non assegnata")} · ${escapeHtml(device.where)}</small></span><button type="button" data-remove-selected="${escapeHtml(device.where)}" aria-label="Rimuovi ${escapeHtml(device.name)}">Rimuovi</button></div>`).join("")}</div><label>Stanza di destinazione<select id="bulk-area" required><option value="">Seleziona una stanza</option>${(this.data.areas || []).map(area => `<option value="${escapeHtml(area.area_id)}" ${this.bulkDraft.area === area.area_id ? "selected" : ""}>${escapeHtml(area.name)}</option>`).join("")}</select></label><p>I dispositivi già nella stanza scelta resteranno nella stessa posizione.</p><p class="error" role="alert">${escapeHtml(this.bulkDraft.error || "")}</p><div class="actions"><button type="button" data-action="cancel-bulk" ${this.busy ? "disabled" : ""}>Annulla</button><button class="primary" type="submit" ${this.busy || !selected.length ? "disabled" : ""}>Conferma assegnazione</button></div></form></dialog>`;
+  }
+
+  async saveBulk(undo = false) {
+    if (this.busy || this.loading || !this.data) return;
+    const context = this.importContext();
+    const draft = this.bulkDraft;
+    const previous = this.bulkUndo;
+    if (undo ? !previous || previous.entryId !== context.entryId || previous.revision !== context.revision : !draft || draft.entryId !== context.entryId || draft.revision !== context.revision || !this.selection.size || !(this.data.areas || []).some(area => area.area_id === draft.area)) {
+      this.error = "Configurazione cambiata. Ricarica e riprova.";
+      this.bulkUndo = null; this.bulkDraft = null; this.render(); return;
+    }
+    const affected = undo ? previous.affected : [...this.selection];
+    if (affected.some(where => !this.data.devices.find(device => device.where === where)?.entity_id)) {
+      const message = "Almeno un dispositivo selezionato non è presente nel registro delle entità. Ricarica e verifica prima di assegnare la stanza.";
+      if (draft && !undo) draft.error = message; else this.error = message;
+      this.render(); return;
+    }
+    const before = this.data.devices.map(device => this.serialized(device));
+    const devices = before.map(device => {
+      if (!affected.includes(device.where)) {
+        const { area_id, ...unchanged } = device;
+        return unchanged;
+      }
+      return { ...device, area_id: undo ? previous.devices.find(item => item.where === device.where).area_id : draft.area };
+    });
+    this.busy = true; this.error = ""; this.render();
+    let saved = false;
+    try {
+      const result = await this._hass.callWS({ type: "myhomeserver1/save", entry_id: context.entryId, revision: context.revision, devices, confirm_empty: false });
+      saved = true;
+      if (!this.contextCurrent(context)) { this.bulkUndo = null; this.error = "Il gateway è cambiato; verifica la configurazione."; return; }
+      this.bulkUndo = null; this.bulkDraft = null; this.selection.clear();
+      const refreshed = await this._hass.callWS({ type: "myhomeserver1/get", entry_id: context.entryId });
+      if (!this.contextCurrent(context)) { this.error = "Il gateway è cambiato; verifica la configurazione."; return; }
+      this.data = refreshed;
+      const verified = affected.every(where => {
+        const actual = refreshed.devices.find(device => device.where === where);
+        const expected = devices.find(device => device.where === where);
+        return actual?.entity_id && expected && (actual.area_id || null) === (expected.area_id || null);
+      });
+      if (!verified || !result.revision || refreshed.revision !== result.revision) {
+        this.error = "Salvataggio eseguito, ma le aree non sono state confermate o la configurazione è cambiata. Verifica i dispositivi prima di riprovare.";
+        this.notice = ""; return;
+      }
+      if (!undo) this.bulkUndo = { entryId: context.entryId, revision: result.revision, devices: before, affected };
+      this.notice = result.reloaded ? (undo ? "Assegnazione ripristinata." : "Assegnazione completata.") : "Configurazione salvata. Ricaricamento non riuscito.";
+    } catch (error) {
+      this.error = saved ? "Salvataggio eseguito, ma la rilettura non è riuscita. Ricarica e verifica le aree prima di riprovare." : this.message(error);
+      if (saved) { this.bulkUndo = null; this.bulkDraft = null; this.selection.clear(); this.data = null; }
+      if (draft && !undo && this.bulkDraft === draft) draft.error = this.error;
+      if (undo || error?.code === "conflict") this.bulkUndo = null;
+    } finally { this.busy = false; this.render(); }
   }
 
   discoveryView() {
@@ -638,13 +720,15 @@ class MyHomeServer1Panel extends HTMLElement {
   editor() {
     if (!this.editing) return "";
     const device = this.editing.device;
+    const advanced = `<label>Tipo<select name="domain"><option value="light" ${device.domain === "light" ? "selected" : ""}>Luce</option><option value="switch" ${device.domain === "switch" ? "selected" : ""}>Interruttore</option></select></label>
+      <label>Indirizzo WHERE<input name="where" required value="${escapeHtml(device.where)}"></label>`;
     return `<dialog aria-labelledby="edit-title"><form id="edit-form"><h2 id="edit-title">${this.editing.original ? "Modifica dispositivo" : "Aggiungi dispositivo"}</h2>
-      <label>Nome<input name="name" required maxlength="100" value="${escapeHtml(device.name)}"></label>
-      <label>Tipo<select name="domain"><option value="light" ${device.domain === "light" ? "selected" : ""}>Luce</option><option value="switch" ${device.domain === "switch" ? "selected" : ""}>Interruttore</option></select></label>
-      <label>Indirizzo WHERE<input name="where" required value="${escapeHtml(device.where)}"></label>
+      ${this.editing.original ? `<p class="device-identity"><strong>${escapeHtml(device.name)}</strong><br>${device.domain === "light" ? "Luce" : "Interruttore"} · Indirizzo ${escapeHtml(device.where)}</p>` : ""}
+      <label>Nome dispositivo<input name="name" required maxlength="100" value="${escapeHtml(device.name)}" aria-describedby="edit-error"></label>
       <label>Area<select name="area_id">${this.areaOptions(device.area_id)}</select></label>
+      ${this.editing.original ? `<details><summary>Impostazioni avanzate</summary>${advanced}</details>` : advanced}
       <p class="error" role="alert" id="edit-error">${escapeHtml(this.editError)}</p>
-      <div class="actions">${this.editing.original ? '<button type="button" data-action="delete">Elimina</button>' : ""}<button type="button" data-action="cancel">Annulla</button><button class="primary" ${this.busy ? "disabled" : ""}>Salva</button></div></form></dialog>`;
+      <div class="actions">${this.editing.original ? '<button type="button" data-action="delete">Elimina</button>' : ""}<button type="button" data-action="cancel">Annulla</button><button class="primary" ${this.busy ? "disabled" : ""}>Salva modifiche</button></div></form></dialog>`;
   }
 
   render() {
@@ -673,6 +757,7 @@ class MyHomeServer1Panel extends HTMLElement {
     const monitorCursor = monitorFocused ? root.activeElement.selectionStart : null;
     const openMonitorRows = new Set([...root.querySelectorAll("#monitor-events details[open]")].map(e => e.dataset.monitorSeq));
     root.innerHTML = `<style>
+      .room-device[role=button],.room-head[role=button]{cursor:pointer}.room-device[role=button]:focus-visible,.room-head[role=button]:focus-visible{outline:3px solid #1458b8;outline-offset:-3px}.room-device.selected-row,.room-head.room-selected{background:var(--secondary-background-color,#e8f5f8)}.room-head .selection-label{margin-left:auto;font-weight:700;color:var(--primary-color,#1768de)}.selection-bar{position:fixed;z-index:4;bottom:20px;left:50%;transform:translateX(-50%);width:min(650px,calc(100% - 24px));display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;background:#173e4a;color:white;border-radius:12px;box-shadow:0 12px 35px #0005}.selection-bar strong,.selection-bar small,.bulk-review small{display:block}.selection-bar .primary{margin-left:auto}.bulk-review{max-height:40vh;overflow:auto;border:1px solid var(--divider-color,#ddd);border-radius:8px}.bulk-review>div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--divider-color,#ddd)}.bulk-undo{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);padding:10px;background:#173e4a;color:white;border-radius:8px;z-index:5}
       .pill[data-status="Acceso"]{background:#d7f0dc;color:#165c26}.pill[data-status="Spento"]{background:#dce7f1;color:#294a66}.pill[data-status="Non disponibile"]{background:#fff0d4;color:#744600}
       .stats.monitor-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.monitor-cards b,.monitor-cards small{display:block}.monitor-cards b{font-size:19px;margin-top:6px}.monitor-cards small{color:var(--secondary-text-color,#526672)}@media(max-width:960px){.stats.monitor-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}.monitor-tools{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:18px 0}.monitor-tools label{display:block}.monitor-tools input,.monitor-tools select{display:block}#monitor-events{max-height:380px;overflow:auto}#monitor-events details{border-top:1px solid var(--divider-color,#ddd);padding:12px 0}#monitor-events summary{cursor:pointer}#monitor-events code{display:block;overflow-wrap:anywhere;padding:10px}.discovery-editor{margin:0 0 24px}.discovery-editor fieldset{margin:16px 0;border:1px solid var(--divider-color,#dce5eb);border-radius:8px}.discovery-editor label{display:block;margin:12px 0}.discovery-editor label input,.discovery-editor label select{display:block;width:100%;margin-top:5px}.discovery-filter{display:block;margin:20px 0}.discovered{padding:12px 0;border-bottom:1px solid var(--divider-color,#dce5eb)}.discovered p{margin:6px 0}.import-preview{margin:0 0 24px}.import-preview ul{padding-inline-start:24px;overflow-wrap:anywhere}
       @media(max-width:700px){.discovered{align-items:flex-start;flex-direction:column}.discovered .actions{justify-content:flex-start}.devices-panel>.panel-head{align-items:stretch;flex-direction:column}.devices-panel>.panel-head .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.devices-panel>.panel-head .actions button{min-width:0;white-space:normal;font-size:13px}.devices-panel>.panel-head .actions .primary{grid-column:1/-1}}
@@ -684,6 +769,7 @@ class MyHomeServer1Panel extends HTMLElement {
       nav{width:232px;background:#14243c;color:#fff;border:0;padding:27px 16px}nav strong{margin:0 10px 38px;letter-spacing:-.3px}nav strong::before{content:"M";display:inline-grid;place-items:center;width:36px;height:36px;margin-right:11px;border-radius:9px;background:#2c7af1;color:#fff}nav button{color:#bdcbdd;font-weight:600;border-radius:6px;padding:12px}nav button.active{background:#294260;color:#fff}nav ha-icon{--mdc-icon-size:19px;vertical-align:middle;margin-right:12px}
       main{max-width:1800px;padding:0 42px 32px}.page-header{min-height:113px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--divider-color,#e4e9f0);gap:16px}.page-header h1{font-size:26px;letter-spacing:-.7px;margin:6px 0}.crumb{font-size:10px;font-weight:700;letter-spacing:1px;color:var(--secondary-text-color,#6d7a8d)}.gateway-status{font-size:12px;padding:8px 11px;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#e4e9f0);border-radius:6px;white-space:nowrap}.gateway-status::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#c78c21;margin-right:7px}.gateway-status.connected::before{background:#36c998}
       .stats,.grid{gap:16px;margin:24px 0}.stats article,.panel{border-radius:8px;border-color:var(--divider-color,#e4e9f0)}.stats article{padding:19px 21px}.stat-button{display:block;width:100%;text-align:left;padding:0;border:0;background:transparent}.stat-button[aria-pressed="true"] span{color:inherit;font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}.stats strong{font-size:25px}.panel{padding:22px}.panel-head p{font-size:12px;margin:5px 0}.filters{flex-wrap:wrap}.filters label{min-width:120px}.filters label:first-child{min-width:200px}th{background:var(--secondary-background-color,#f5f7fa);letter-spacing:.7px}td{font-size:13px}td ha-icon{--mdc-icon-size:20px;vertical-align:middle;color:var(--primary-color,#1768de);margin-right:8px}.pill{font-size:12px;font-weight:600}button:hover,summary:hover{border-color:var(--primary-color,#1768de)}button:disabled{opacity:.55;cursor:not-allowed}.transfer{position:relative}.transfer summary{list-style:none;cursor:pointer;border:1px solid var(--divider-color,#b9c9d2);border-radius:8px;padding:10px}.transfer summary::-webkit-details-marker{display:none}.transfer summary:focus-visible{outline:3px solid var(--primary-color,#03a9f4);outline-offset:2px}.transfer-menu{position:absolute;z-index:5;right:0;top:calc(100% + 5px);width:230px;padding:6px;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#dce5eb);border-radius:8px;box-shadow:0 8px 24px #0003}.transfer-menu button{display:block;width:100%;text-align:left;border:0}
+      .room-list{border-top:1px solid var(--divider-color,#dce5eb)}.room-head{display:flex;align-items:center;gap:8px;padding:12px;background:var(--secondary-background-color,#f5f7fa);font-size:13px}.room-head span,.room-device small{color:var(--secondary-text-color,#526672)}.room-head ha-icon{--mdc-icon-size:18px}.room-device{display:grid;grid-template-columns:minmax(180px,1.6fr) minmax(100px,.7fr) minmax(120px,.7fr) auto;align-items:center;gap:16px;padding:14px 12px;border-bottom:1px solid var(--divider-color,#dce5eb);font-size:13px}.room-device-main{display:flex;align-items:center;gap:12px;min-width:0}.room-device-main strong{overflow-wrap:anywhere}.room-device-main ha-icon{flex-shrink:0;color:var(--primary-color,#1768de)}.room-device small{display:block;margin-top:3px}.room-device .pill{justify-self:start}.device-identity{padding:14px;background:var(--secondary-background-color,#f5f7fa);border-radius:8px}dialog summary{cursor:pointer} @container (max-width:700px){.room-device{grid-template-columns:1fr auto;gap:8px}.room-device-main,.room-device>span{grid-column:1}.room-device>button{grid-column:2;grid-row:1 / span 3}.room-device>span{margin-left:36px}}
       :host{container-type:inline-size}
       table,thead,tbody,tr,th,td,td strong{color:inherit}
       th{color:var(--secondary-text-color,#526672)}
@@ -700,7 +786,7 @@ class MyHomeServer1Panel extends HTMLElement {
       @media(max-width:700px){nav{width:auto;padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}nav strong{display:none}nav button{width:100%;padding:9px;white-space:normal;margin:0}nav ha-icon{margin-right:5px}main{padding:0 14px 24px}.page-header{min-height:90px}.page-header h1{font-size:23px}.gateway-status{white-space:normal}.stats article{padding:12px 8px}.filters label{min-width:0}.transfer{grid-column:1/-1}.transfer summary{text-align:center}.transfer-menu{left:0;right:auto;max-width:100%}td:first-child{justify-content:flex-start;align-items:center}td:first-child ha-icon{flex-shrink:0}}
     </style><div class="layout"><nav aria-label="MyHome"><strong>MyHome</strong>${[["devices","Dispositivi","view-dashboard-outline"],["discovery","Scoperti","radar"],["diagnostics","Diagnostica","pulse"],["settings","Impostazioni","cog-outline"]].map(([key,title,icon]) => `<button data-view="${key}" ${this.scanning ? "disabled" : ""} class="${this.view === key ? "active" : ""}" ${this.view === key ? 'aria-current="page"' : ""}><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${title}</button>`).join("")}</nav><main><header class="page-header"><div><div class="crumb">MYHOME / GESTIONE</div><h1>${({devices:"Dispositivi",discovery:"Dispositivi scoperti",diagnostics:"Diagnostica",settings:"Impostazioni"})[this.view] || "MyHome"}</h1></div>${this.data ? `<span class="gateway-status ${this.data.connected ? "connected" : ""}">Gateway ${this.data.connected ? "connesso" : "non connesso"}</span>` : ""}</header>
     ${this.error ? `<p class="error" role="alert">${escapeHtml(this.error)}</p>` : ""}${this.notice ? `<p class="notice" role="status">${escapeHtml(this.notice)}</p>` : ""}
-    ${this.loading && !this.data ? "<p>Caricamento in corso…</p>" : !this.data ? '<button data-action="retry">Riprova</button>' : `${this.data.entries?.length > 1 ? `<label>Gateway <select id="entry" ${this.scanning ? "disabled" : ""}>${this.data.entries.map((entry) => `<option value="${escapeHtml(entry.entry_id)}" ${entry.entry_id === this.data.entry_id ? "selected" : ""}>${escapeHtml(entry.title)}</option>`).join("")}</select></label>` : ""}${this.view === "devices" ? this.devicesView() : this.view === "discovery" ? this.discoveryView() : this.view === "diagnostics" ? this.diagnosticsView() : this.settingsView()}`}${this.editor()}</main></div>`;
+    ${this.loading && !this.data ? "<p>Caricamento in corso…</p>" : !this.data ? '<button data-action="retry">Riprova</button>' : `${this.data.entries?.length > 1 ? `<label>Gateway <select id="entry" ${this.scanning ? "disabled" : ""}>${this.data.entries.map((entry) => `<option value="${escapeHtml(entry.entry_id)}" ${entry.entry_id === this.data.entry_id ? "selected" : ""}>${escapeHtml(entry.title)}</option>`).join("")}</select></label>` : ""}${this.view === "devices" ? this.devicesView() : this.view === "discovery" ? this.discoveryView() : this.view === "diagnostics" ? this.diagnosticsView() : this.settingsView()}`}${this.editor()}${this.bulkEditor()}</main></div>`;
     if (this.importDraft?.source !== "discovery" && this.importDraft && this.view === "devices") {
       root.querySelector(".stats").insertAdjacentHTML("afterend", this.importView());
     }
@@ -725,14 +811,42 @@ class MyHomeServer1Panel extends HTMLElement {
     if (logDraft) root.querySelectorAll("#log-form select").forEach(e => {
       if ([...e.options].some(o => o.value === logDraft[e.name])) e.value = logDraft[e.name];
     });
+    if (!this.editing && this.returnFocusWhere) {
+      const trigger = [...root.querySelectorAll("[data-edit]")].find(button => button.dataset.edit === this.returnFocusWhere);
+      (trigger || root.querySelector("#search"))?.focus();
+      this.returnFocusWhere = null;
+    }
     const modal = root.querySelector("dialog");
     if (modal) {
       modal.showModal();
       modal.addEventListener("cancel", (event) => {
         event.preventDefault();
-        if (!this.busy) { this.editing = null; this.render(); }
+        if (!this.busy) { this.returnFocusWhere = this.editing?.original; this.editing = null; this.bulkDraft = null; this.render(); }
       });
     }
+    const toggleSelection = (element, action) => {
+      element.addEventListener("click", event => { if (!this.busy && !event.target.closest("button")) action(); });
+      element.addEventListener("keydown", event => { if (event.target === element && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); if (!this.busy) action(); } });
+    };
+    root.querySelectorAll("[data-select-device]").forEach(element => toggleSelection(element, () => {
+      const where = element.dataset.selectDevice;
+      this.selection.has(where) ? this.selection.delete(where) : this.selection.add(where);
+      this.render(); [...root.querySelectorAll("[data-select-device]")].find(item => item.dataset.selectDevice === where)?.focus();
+    }));
+    root.querySelectorAll("[data-select-room]").forEach(element => toggleSelection(element, () => {
+      const key = element.dataset.selectRoom;
+      const visible = this.visibleDevices().filter(device => (device.area_id || "") === key);
+      const remove = visible.every(device => this.selection.has(device.where));
+      visible.forEach(device => remove ? this.selection.delete(device.where) : this.selection.add(device.where));
+      this.render(); [...root.querySelectorAll("[data-select-room]")].find(item => item.dataset.selectRoom === key)?.focus();
+    }));
+    root.querySelector('[data-action="clear-selection"]')?.addEventListener("click", () => { if (this.busy) return; this.selection.clear(); this.render(); root.querySelector("#search")?.focus(); });
+    root.querySelector('[data-action="assign-room"]')?.addEventListener("click", () => { if (this.busy || this.loading) return; this.bulkDraft = { entryId: this.data.entry_id, revision: this.data.revision, area: "", error: "" }; this.render(); root.querySelector("#bulk-area")?.focus(); });
+    root.querySelector('[data-action="cancel-bulk"]')?.addEventListener("click", () => { if (!this.busy) { this.bulkDraft = null; this.render(); root.querySelector('[data-action="assign-room"]')?.focus(); } });
+    root.querySelectorAll("[data-remove-selected]").forEach(button => button.addEventListener("click", () => { if (this.busy) return; this.selection.delete(button.dataset.removeSelected); if (!this.selection.size) this.bulkDraft = null; this.render(); (root.querySelector("[data-remove-selected]") || root.querySelector("#search"))?.focus(); }));
+    root.querySelector("#bulk-area")?.addEventListener("change", event => { this.bulkDraft.area = event.target.value; });
+    root.querySelector("#bulk-form")?.addEventListener("submit", event => { event.preventDefault(); if (event.currentTarget.reportValidity()) this.saveBulk(); });
+    root.querySelector('[data-action="undo-bulk"]')?.addEventListener("click", () => this.saveBulk(true));
     root.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => { if(this.view === "diagnostics" && button.dataset.view !== "diagnostics") this.closeMonitor(); this.view = button.dataset.view; this.notice = ""; this.render(); }));
     root.querySelectorAll("[data-monitor]").forEach(button => button.addEventListener("click", () => {
       const action = button.dataset.monitor;
@@ -768,6 +882,10 @@ class MyHomeServer1Panel extends HTMLElement {
     for (const key of ["type", "availability", "area", "sort"]) {
       root.querySelector("#" + key)?.addEventListener("change", (event) => { this[key === "search" ? "query" : key] = event.target.value; this.render(); });
     }
+    root.querySelector('[data-action="clear-filters"]')?.addEventListener("click", () => {
+      this.query = ""; this.type = ""; this.availability = ""; this.area = ""; this.sort = "name";
+      this.render(); this.shadowRoot.querySelector("#search")?.focus();
+    });
     root.querySelectorAll(".transfer-menu button").forEach(button => button.addEventListener("click", () => {
       const transfer = root.querySelector(".transfer");
       if (transfer) { transfer.open = false; transfer.querySelector("summary")?.focus(); }
@@ -870,7 +988,7 @@ class MyHomeServer1Panel extends HTMLElement {
       this.setDiscoveryIgnored(button.dataset.ignoreWho, button.dataset.ignoreWhere, button.dataset.ignoreValue === "true")
     ));
     root.querySelectorAll("[data-add-discovered]").forEach((button) => button.addEventListener("click", () => this.openEditor(null, button.dataset.addDiscovered)));
-    root.querySelector('[data-action="cancel"]')?.addEventListener("click", () => { if (this.busy) return; this.editing = null; this.error = ""; this.render(); });
+    root.querySelector('[data-action="cancel"]')?.addEventListener("click", () => { if (this.busy) return; this.returnFocusWhere = this.editing?.original; this.editing = null; this.error = ""; this.render(); });
     root.querySelector('[data-action="delete"]')?.addEventListener("click", () => {
       const name = this.editing.device.name;
       if (confirm(`Eliminare ${name}? Le personalizzazioni dell'entità potrebbero andare perse.`)) this.save(this.data.devices.filter((d) => d.where !== this.editing.original).map(this.serialized));

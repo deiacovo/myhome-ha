@@ -238,24 +238,31 @@ async def _persist(hass, entry, normalized, devices):
         raise PanelError("save_failed", "Salvataggio non riuscito.") from err
     # HA persists entity areas separately. Apply existing entity assignments
     # before reloading so they survive even if the gateway cannot reconnect.
-    _apply_areas(hass, entry.entry_id, devices)
+    pending_areas = _apply_areas(hass, entry.entry_id, devices)
     try:
         reloaded = await hass.config_entries.async_reload(entry.entry_id)
     except Exception:
         reloaded = False
-    if reloaded:
-        _apply_areas(hass, entry.entry_id, devices)
+    if reloaded and pending_areas:
+        _apply_areas(hass, entry.entry_id, pending_areas)
     rows = _configured_rows(hass, entry.entry_id, normalized)
     return {"saved": True, "reloaded": bool(reloaded), "revision": _revision(rows)}
 
 
-def _apply_areas(hass: HomeAssistant, entry_id: str, devices: list[dict]) -> None:
+def _apply_areas(hass: HomeAssistant, entry_id: str, devices: list[dict]) -> list[dict]:
+    """Return assignments awaiting entity registration during reload."""
+    pending = []
     entities = _entities(hass, entry_id)
     registry = er.async_get(hass)
     for raw in devices:
+        if "area_id" not in raw:
+            continue
         entity = entities.get(f"{entry_id}_{str(raw['domain']).strip().lower()}_{str(raw['where']).strip()}")
-        if entity is not None and "area_id" in raw and entity.area_id != raw["area_id"]:
+        if entity is None:
+            pending.append(raw)
+        elif entity.area_id != raw["area_id"]:
             registry.async_update_entity(entity.entity_id, area_id=raw["area_id"])
+    return pending
 
 
 async def async_set_logging(
@@ -539,7 +546,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     await panel_custom.async_register_panel(
         hass, frontend_url_path="myhomeserver1", webcomponent_name="myhomeserver1-panel",
         sidebar_title="MyHome", sidebar_icon="mdi:home-automation",
-        module_url="/myhomeserver1_panel/panel.js?v=0.8.0", require_admin=True,
+        module_url="/myhomeserver1_panel/panel.js?v=0.9.0", require_admin=True,
         config_panel_domain=DOMAIN,
     )
     for handler in (ws_get, ws_save, ws_log, ws_preview, ws_import, ws_export, ws_read_export,
