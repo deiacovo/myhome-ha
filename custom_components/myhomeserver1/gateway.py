@@ -3,7 +3,7 @@
 from ipaddress import IPv4Address
 import re
 
-from .const import CONF_HOST, CONF_PASSWORD, CONF_PORT, DOMAIN
+from .const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_SETUP_PENDING, DOMAIN
 from .device_store import entry_lock
 from .export_files import DEFAULT_FOLDER, validate_folder
 from .mhs1lib.openwebnet import CONN_TYPE_CMD, Mhs1ConnParams, open_authenticated_socket
@@ -32,7 +32,9 @@ async def validate_gateway(hass, entry, values):
     previous = entry.data if entry is not None else {}
     host = values[CONF_HOST].strip()
     port = values[CONF_PORT]
-    password = values.get(CONF_PASSWORD) or previous.get(CONF_PASSWORD, "")
+    password = values.get(CONF_PASSWORD)
+    if not password and (host, port) == (previous.get(CONF_HOST), previous.get(CONF_PORT)):
+        password = previous.get(CONF_PASSWORD)
     if not _valid_host(host):
         return {}, "invalid_host"
     if type(port) is not int or not 1 <= port <= 65535:
@@ -54,6 +56,7 @@ async def validate_gateway(hass, entry, values):
         CONF_PORT: port,
         CONF_PASSWORD: password,
         "export_folder": folder,
+        **({CONF_SETUP_PENDING: False} if previous.get(CONF_SETUP_PENDING) else {}),
     }, None
 
 

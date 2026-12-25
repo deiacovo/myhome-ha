@@ -2,14 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "MyHomeServer1",
-        "description": "Configura il gateway. I dispositivi si aggiungono o importano dal pannello MyHome. Le copie JSON sul Raspberry sono salvate sotto /config/myhome_exports nella cartella scelta.",
-        "data": {
-          "host": "Host",
-          "port": "Porta",
-          "password": "Password",
-          "export_folder": "Cartella esportazioni"
-        }
+        "title": "Attiva MyHome",
+        "description": "Dopo la conferma, apri MyHome dalla barra laterale. La ricerca del gateway partirà automaticamente."
       },
       "reconfigure": {
         "title": "Connessione MyHomeServer1",
@@ -125,6 +119,7 @@
       "verification_failed": "Alcuni dispositivi non hanno restituito uno stato valido."
     },
     "abort": {
+      "setup_pending": "Completa la connessione al gateway nel pannello MyHome.",
       "runtime_unavailable": "Avvia la configurazione prima di attivare i log.",
       "reload_failed": "Dispositivi salvati. Ricaricamento non riuscito. Controlla i registri di Home Assistant.",
       "devices_changed": "Elenco aggiornato da un’altra sessione. Riapri le opzioni prima di modificare i dispositivi.",

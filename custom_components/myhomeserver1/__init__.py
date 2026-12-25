@@ -8,7 +8,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, CONF_HOST, CONF_PORT, CONF_PASSWORD
+from .const import DOMAIN, CONF_HOST, CONF_PORT, CONF_PASSWORD, CONF_SETUP_PENDING
 from .device_store import async_load_entry_devices, async_remove_entry_devices, entry_storage_state
 from .mhs1lib.devices import DeviceDef
 
@@ -65,6 +65,9 @@ async def _async_cleanup_orphan_entities(
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
 
+    if entry.data.get(CONF_SETUP_PENDING):
+        return True
+
     # IMPORT LAZY: così il config flow non si rompe se coordinator ha problemi
     from .coordinator import async_create_runtime
 
@@ -101,6 +104,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if entry.entry_id not in hass.data.get(DOMAIN, {}) and entry.data.get(CONF_SETUP_PENDING):
+        return True
+    # During initial configuration the pending flag is already cleared before reload.
+    if entry.entry_id not in hass.data.get(DOMAIN, {}):
+        return True
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         # IMPORT LAZY anche qui

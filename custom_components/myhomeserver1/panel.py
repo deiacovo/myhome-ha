@@ -14,7 +14,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, entity_registry as er
 
-from .const import CONF_HOST, CONF_PASSWORD, CONF_PORT, DOMAIN
+from .const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_SETUP_PENDING, DEFAULT_PORT, DOMAIN
 from .device_store import async_load_entry_devices, async_save_entry_devices, entry_lock
 from .export_files import read_export, write_export
 from .mhs1lib.openwebnet import Mhs1ConnParams
@@ -34,7 +34,7 @@ class PanelError(ValueError):
         self.code = code
 
 
-def _entry(hass: HomeAssistant, entry_id: str | None):
+def _entry(hass: HomeAssistant, entry_id: str | None, *, allow_pending=False):
     entries = hass.config_entries.async_entries(DOMAIN)
     if entry_id is None:
         entry = next(
@@ -45,6 +45,8 @@ def _entry(hass: HomeAssistant, entry_id: str | None):
         entry = next((item for item in entries if item.entry_id == entry_id), None)
     if entry is None:
         raise PanelError("not_found", "Configurazione MyHome non trovata.")
+    if entry.data.get(CONF_SETUP_PENDING) and not allow_pending:
+        raise PanelError("setup_pending", "Configura prima il gateway.")
     return entry
 
 
@@ -78,9 +80,10 @@ def _revision(rows: list[dict]) -> str:
 
 
 async def async_get_data(hass: HomeAssistant, entry_id: str | None = None) -> dict:
-    entry = _entry(hass, entry_id)
+    entry = _entry(hass, entry_id, allow_pending=True)
+    pending = bool(entry.data.get(CONF_SETUP_PENDING))
     async with entry_lock(hass, entry.entry_id):
-        devices = await async_load_entry_devices(hass, entry)
+        devices = [] if pending else await async_load_entry_devices(hass, entry)
         rows = _configured_rows(hass, entry.entry_id, devices)
         revision = _revision(rows)
     runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
@@ -108,8 +111,9 @@ async def async_get_data(hass: HomeAssistant, entry_id: str | None = None) -> di
         "title": entry.title,
         "revision": revision,
         "connected": connected,
+        "setup_pending": pending,
         "gateway": {
-            "host": entry.data.get(CONF_HOST), "port": entry.data.get(CONF_PORT),
+            "host": entry.data.get(CONF_HOST), "port": entry.data.get(CONF_PORT, DEFAULT_PORT),
             "export_folder": entry.data.get("export_folder", DOMAIN),
             "password_configured": bool(entry.data.get(CONF_PASSWORD)),
         },
@@ -569,10 +573,12 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     await panel_custom.async_register_panel(
         hass, frontend_url_path="myhomeserver1", webcomponent_name="myhomeserver1-panel",
         sidebar_title="MyHome", sidebar_icon="mdi:home-automation",
-        module_url="/myhomeserver1_panel/panel.js?v=0.10.1", require_admin=True,
+        module_url="/myhomeserver1_panel/panel.js?v=0.11.0", require_admin=True,
         config_panel_domain=DOMAIN,
     )
     for handler in (ws_get, ws_save, ws_log, ws_preview, ws_import, ws_export, ws_read_export,
                     ws_discovery_ignore, ws_scan, ws_scan_cancel, ws_monitor, ws_diagnostics_live):
         websocket_api.async_register_command(hass, handler)
+    from .gateway_discovery import register_discovery_command
+    register_discovery_command(hass)
     hass.data[_DATA] = True

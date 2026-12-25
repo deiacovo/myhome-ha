@@ -13,6 +13,7 @@ from .const import (
     CONF_HOST,
     CONF_PASSWORD,
     CONF_PORT,
+    CONF_SETUP_PENDING,
     DEFAULT_PORT,
     DOMAIN,
 )
@@ -77,7 +78,10 @@ class Mhs1ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None) -> FlowResult:
         errors = {}
 
+        if user_input == {}:
+            return self.async_create_entry(title="MyHome - Da configurare", data={CONF_SETUP_PENDING: True})
         if user_input is not None:
+            # Keep the explicit connection path available for existing API clients.
             updates, error = await validate_gateway(self.hass, None, user_input)
             if error is None:
                 return self.async_create_entry(
@@ -85,14 +89,7 @@ class Mhs1ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
             errors["base"] = error
 
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_HOST): str,
-                vol.Optional(CONF_PORT, default=DEFAULT_PORT): int,
-                vol.Required(CONF_PASSWORD): str,
-                vol.Optional("export_folder", default=DEFAULT_FOLDER): str,
-            }
-        )
+        schema = vol.Schema({})
 
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
@@ -115,7 +112,7 @@ class Mhs1ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema({
-                vol.Required(CONF_HOST, default=data[CONF_HOST]): str,
+                vol.Required(CONF_HOST, default=data.get(CONF_HOST, "")): str,
                 vol.Required(CONF_PORT, default=data.get(CONF_PORT, DEFAULT_PORT)): int,
                 vol.Optional(CONF_PASSWORD): str,
                 vol.Optional("export_folder", default=data.get("export_folder", DEFAULT_FOLDER)): str,
@@ -232,6 +229,8 @@ class Mhs1OptionsFlow(config_entries.OptionsFlow):
             pass
 
     async def async_step_init(self, user_input=None) -> FlowResult:
+        if self._entry.data.get(CONF_SETUP_PENDING):
+            return self.async_abort(reason="setup_pending")
         try:
             await self._async_ensure_loaded()
         except Exception:

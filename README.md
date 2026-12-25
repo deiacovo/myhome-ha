@@ -1,8 +1,18 @@
 # BTicino MyHomeServer1
 
+## Prima attivazione da HACS
+
+Dopo aver scaricato MyHome da HACS, riavvia Home Assistant e torna su questa pagina. Se hai già configurato MyHome, aprilo dalla barra laterale.
+
+[![Attiva MyHome](https://img.shields.io/badge/Attiva%20MyHome-0369A1?style=for-the-badge&logo=homeassistant&logoColor=white)](https://my.home-assistant.io/redirect/config_flow_start/?domain=myhomeserver1)
+
+Conferma l’attivazione e apri **MyHome** dalla barra laterale. La ricerca parte automaticamente. Seleziona il gateway, inserisci la password OpenWebNet e premi **Salva**.
+
+Se il collegamento non si apre, vai in **Impostazioni → Dispositivi e servizi → Aggiungi integrazione** e cerca **BTicino MyHomeServer1**.
+
 L’integrazione, inclusa `mhs1lib`, è distribuita con [GNU GPL versione 3](LICENSE) (`GPL-3.0-only`).
 
-Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.10.1**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
+Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione **0.11.0** è stata provata con Home Assistant **2026.12.3**.
 
 ## Prima di iniziare
 
@@ -10,10 +20,10 @@ Servono un'installazione Home Assistant accessibile, un gateway raggiungibile e 
 
 ## Installazione manuale da ZIP
 
-1. Scaricare `myhomeserver1-0.10.1.zip` e aprirlo sul proprio computer.
+1. Scaricare il pacchetto ZIP della versione desiderata e aprirlo sul proprio computer.
 2. Copiare la cartella `custom_components/myhomeserver1` del pacchetto nella cartella di configurazione di Home Assistant, ottenendo `<config>/custom_components/myhomeserver1/manifest.json`.
 3. Riavviare Home Assistant.
-4. In **Impostazioni → Dispositivi e servizi**, aggiungere e configurare **BTicino MyHomeServer1 (OpenWebNet)** con i dati del gateway. Aprire quindi **MyHome**.
+4. Seguire le istruzioni di prima attivazione in cima alla pagina.
 5. Una nuova configurazione non include un inventario di dispositivi: usare la ricerca in **Scoperti** o importare un JSON, quindi verificare i dispositivi prima di aggiungerli.
 
 ## Passaggio dalla 0.7.0
@@ -40,4 +50,4 @@ Per disinstallare, esportare prima i dati da conservare. In **Impostazioni → D
 
 ## Marketplace
 
-Il [repository MyHome](https://github.com/deiacovo/myhome-ha) distribuisce le versioni pubblicate. Per questa prova locale usa il pacchetto manuale.
+Il [repository MyHome](https://github.com/deiacovo/myhome-ha) distribuisce le versioni pubblicate.

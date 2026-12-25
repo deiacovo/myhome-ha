@@ -14,6 +14,9 @@ class MyHomeServer1Panel extends HTMLElement {
     this.type = "";
     this.sort = "name";
     this.gatewayDraft = null;
+    this.gatewayCandidates = [];
+    this.gatewayDiscoveryChecked = new Set();
+    this.gatewayDiscovering = false;
     this.editError = "";
     this.availability = "";
     this.area = "";
@@ -63,12 +66,13 @@ class MyHomeServer1Panel extends HTMLElement {
   set panel(value) { this._panel = value; }
 
   async load(entryId) {
-    if (this.loading) return;
+    if (this.loading || this.gatewayDiscovering) return;
     this.stopDiagnosticsLive();
     if (entryId && this.data && entryId !== this.data.entry_id) {
       this.entryGeneration++;
       this.closeMonitor();
       this.gatewayDraft = null;
+      this.gatewayCandidates = [];
       this.editing = null;
       this.importDraft = null;
       this.discoveryDraft = null;
@@ -89,6 +93,7 @@ class MyHomeServer1Panel extends HTMLElement {
       if (previousData && (previousData.entry_id !== this.data.entry_id || previousData.revision !== this.data.revision)) {
         this.selection.clear(); this.bulkDraft = null; this.bulkUndo = null;
       }
+      if (this.data.setup_pending) this.view = "settings";
       this.error = "";
     } catch (error) {
       this.error = this.message(error);
@@ -96,6 +101,10 @@ class MyHomeServer1Panel extends HTMLElement {
       this.loading = false;
       this.render();
       this.startDiagnosticsLive();
+      if (this.data?.setup_pending && !this.gatewayDiscoveryChecked.has(this.data.entry_id)) {
+        this.gatewayDiscoveryChecked.add(this.data.entry_id);
+        this.discoverGateways(true);
+      }
     }
   }
 
@@ -115,6 +124,10 @@ class MyHomeServer1Panel extends HTMLElement {
   message(error) {
     const code = error?.code || "";
     const known = {
+      auth_failed: "Inserisci una password OpenWebNet valida. Se cambi host o porta devi reinserirla.",
+      cannot_connect: "Connessione al gateway non riuscita. Controlla host, porta e rete.",
+      invalid_host: "Inserisci un indirizzo IP o un nome host valido.",
+      invalid_port: "Inserisci una porta tra 1 e 65535.",
       conflict: "La configurazione è cambiata. Ricarica la pagina e riprova.",
       not_found: "Configurazione MyHome non trovata.",
       not_loaded: "L'integrazione non è attiva. Controlla le integrazioni.",
@@ -693,15 +706,48 @@ class MyHomeServer1Panel extends HTMLElement {
       <section class="panel" id="monitor-connection"><h2>Connessione</h2><p>Gateway ${this.data.connected ? "connesso" : "non connesso"}</p><div class="metric">Richieste <strong>${escapeHtml(counters.requests ?? 0)}</strong></div><div class="metric">ACK <strong>${escapeHtml(counters.ack ?? 0)}</strong></div><div class="metric">NACK <strong>${escapeHtml(counters.nack ?? 0)}</strong></div><div class="metric">Timeout <strong>${escapeHtml(counters.timeout ?? 0)}</strong></div><div class="metric">Risposta media <strong>${diag.response_mean_ms == null ? "—" : escapeHtml(diag.response_mean_ms) + " ms"}</strong></div></section></div>`;
   }
 
+  renderPreservingGatewayForm() {
+    const form = this.shadowRoot.querySelector("#gateway-form");
+    const fields = ["host", "port", "password", "export_folder"];
+    const values = form && Object.fromEntries(fields.map(name => [name, form.elements[name].value]));
+    const focused = fields.find(name => form?.elements[name] === this.shadowRoot.activeElement);
+    const selection = focused && [form.elements[focused].selectionStart, form.elements[focused].selectionEnd];
+    this.render();
+    const nextForm = this.shadowRoot.querySelector("#gateway-form");
+    if (!values || !nextForm) return;
+    fields.forEach(name => { nextForm.elements[name].value = values[name]; });
+    if (focused) {
+      const input = nextForm.elements[focused];
+      input.focus();
+      if (selection[0] !== null && selection[1] !== null) input.setSelectionRange(...selection);
+    }
+  }
+
+  async discoverGateways(active) {
+    if (this.busy || this.loading || this.gatewayDiscovering || !this.data) return;
+    const entryId = this.data.entry_id;
+    const form = this.shadowRoot.querySelector("#gateway-form");
+    if (form) this.gatewayDraft = {...this.data.gateway, host: form.elements.host.value, port: form.elements.port.value, export_folder: form.elements.export_folder.value};
+    this.gatewayDiscovering = true; this.renderPreservingGatewayForm();
+    try {
+      const result = await this._hass.callWS({type:"myhomeserver1/gateway_discovery", entry_id:entryId, active});
+      if (this.data?.entry_id !== entryId) return;
+      this.gatewayCandidates = result.candidates || [];
+      if (active) this.notice = this.gatewayCandidates.length ? "Seleziona un gateway e verifica le credenziali." : "Nessun gateway rilevato. Puoi inserire i dati manualmente.";
+      this.error = "";
+    } catch (error) { if (active) this.error = this.message(error); }
+    finally { this.gatewayDiscovering = false; this.renderPreservingGatewayForm(); }
+  }
+
   settingsView() {
     const gateway = this.gatewayDraft || this.data.gateway || {};
-    return `<div class="grid"><form class="panel" id="gateway-form"><h2>Connessione al gateway</h2>
+    return `<div class="grid"><section class="panel"><h2>Ricerca gateway</h2><p>Rileva i gateway nella rete locale. Ogni candidato va verificato con la password OpenWebNet.</p><button type="button" data-action="discover-gateways" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${this.gatewayDiscovering ? "Ricerca in corso…" : "Cerca gateway"}</button>${this.gatewayCandidates.map((candidate,index) => `<p><button type="button" data-gateway-candidate="${index}" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(candidate.name)} — ${escapeHtml(candidate.host)} (${escapeHtml(candidate.source)})</button></p>`).join("")}</section><form class="panel" id="gateway-form"><h2>Connessione al gateway</h2>${this.data.setup_pending ? "<p>Completa la prima configurazione per attivare i dispositivi.</p>" : ""}
       <label>Host o indirizzo IP<input name="host" required maxlength="253" value="${escapeHtml(gateway.host)}"></label>
-      <label>Porta OpenWebNet<input type="number" name="port" required min="1" max="65535" value="${escapeHtml(gateway.port)}"></label>
-      <label>Password OpenWebNet<input type="password" name="password" autocomplete="new-password" placeholder="${gateway.password_configured ? "Lascia vuoto per conservare la password" : "Inserisci la password"}"></label>
+      <label>Porta OpenWebNet<input type="number" name="port" required min="1" max="65535" value="${escapeHtml(gateway.port || 20000)}"></label>
+      <label>Password OpenWebNet<input type="password" name="password" autocomplete="new-password" placeholder="${gateway.password_configured ? "Reinserisci se cambi host o porta" : "Inserisci la password"}"></label>
       <label>Cartella esportazioni dentro /config/myhome_exports/<input name="export_folder" required value="${escapeHtml(gateway.export_folder || "myhomeserver1")}"></label>
       <p>La configurazione corrente è salvata nello storage di Home Assistant.</p>
-      <div class="actions"><button type="button" data-action="verify-gateway" ${this.busy ? "disabled" : ""}>Verifica connessione</button><button type="reset">Annulla</button><button class="primary" ${this.busy ? "disabled" : ""}>Salva</button></div></form></div>`;
+      <div class="actions"><button type="button" data-action="verify-gateway" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>Verifica connessione</button><button type="reset">Annulla</button><button class="primary" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>Salva</button></div></form></div>`;
   }
 
   async previewImport(devices, source = "file") {
@@ -775,7 +821,7 @@ class MyHomeServer1Panel extends HTMLElement {
 
   async gatewayAction(form, save) {
     if (!form.reportValidity()) return;
-    if (this.busy || this.loading) return;
+    if (this.busy || this.loading || this.gatewayDiscovering) return;
     const values = new FormData(form);
     const passwordInput = form.querySelector('[name="password"]');
     const payload = {
@@ -822,6 +868,7 @@ class MyHomeServer1Panel extends HTMLElement {
   }
 
   render() {
+    if (this.data?.setup_pending) this.view = "settings";
     const root = this.shadowRoot;
     const sameDevices = this.view === "devices" && this.data && this.renderedView === this.view &&
       this.renderedEntry === this.data.entry_id && this.renderedGeneration === this.entryGeneration;
@@ -898,9 +945,9 @@ class MyHomeServer1Panel extends HTMLElement {
         .selection-bar button{min-width:0;width:100%;margin:0;padding:10px 4px;font-size:13px}
         .selection-bar .primary{margin:0}
       }
-    </style><header class="ha-mobile-header"><button type="button" data-action="ha-menu" aria-label="Apri menu Home Assistant" title="Apri menu Home Assistant"><ha-icon icon="mdi:menu" aria-hidden="true"></ha-icon></button><strong>MyHome</strong></header><div class="layout"><nav aria-label="MyHome"><strong>MyHome</strong>${[["devices","Dispositivi","view-dashboard-outline"],["discovery","Scoperti","radar"],["diagnostics","Diagnostica","pulse"],["settings","Impostazioni","cog-outline"]].map(([key,title,icon]) => `<button data-view="${key}" ${this.scanning ? "disabled" : ""} class="${this.view === key ? "active" : ""}" ${this.view === key ? 'aria-current="page"' : ""}><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${title}</button>`).join("")}</nav><main class="${this.view === "devices" ? "devices-content" : ""}"><header class="page-header"><div><div class="crumb">MYHOME / GESTIONE</div><h1>${({devices:"Dispositivi",discovery:"Dispositivi scoperti",diagnostics:"Diagnostica",settings:"Impostazioni"})[this.view] || "MyHome"}</h1></div>${this.data ? `<span class="gateway-status ${this.data.connected ? "connected" : ""}">Gateway ${this.data.connected ? "connesso" : "non connesso"}</span>` : ""}</header>
+    </style><header class="ha-mobile-header"><button type="button" data-action="ha-menu" aria-label="Apri menu Home Assistant" title="Apri menu Home Assistant"><ha-icon icon="mdi:menu" aria-hidden="true"></ha-icon></button><strong>MyHome</strong></header><div class="layout"><nav aria-label="MyHome"><strong>MyHome</strong>${[["devices","Dispositivi","view-dashboard-outline"],["discovery","Scoperti","radar"],["diagnostics","Diagnostica","pulse"],["settings","Impostazioni","cog-outline"]].map(([key,title,icon]) => `<button data-view="${key}" ${this.scanning || this.gatewayDiscovering || (this.data?.setup_pending && key !== "settings") ? "disabled" : ""} class="${this.view === key ? "active" : ""}" ${this.view === key ? 'aria-current="page"' : ""}><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${title}</button>`).join("")}</nav><main class="${this.view === "devices" ? "devices-content" : ""}"><header class="page-header"><div><div class="crumb">MYHOME / GESTIONE</div><h1>${({devices:"Dispositivi",discovery:"Dispositivi scoperti",diagnostics:"Diagnostica",settings:"Impostazioni"})[this.view] || "MyHome"}</h1></div>${this.data ? `<span class="gateway-status ${this.data.connected ? "connected" : ""}">${this.data.setup_pending ? "Da configurare" : `Gateway ${this.data.connected ? "connesso" : "non connesso"}`}</span>` : ""}</header>
     ${this.error ? `<p class="error" role="alert">${escapeHtml(this.error)}</p>` : ""}${this.notice ? `<p class="notice" role="status">${escapeHtml(this.notice)}</p>` : ""}
-    ${this.loading && !this.data ? "<p>Caricamento in corso…</p>" : !this.data ? '<button data-action="retry">Riprova</button>' : `${this.data.entries?.length > 1 ? `<label>Gateway <select id="entry" ${this.scanning ? "disabled" : ""}>${this.data.entries.map((entry) => `<option value="${escapeHtml(entry.entry_id)}" ${entry.entry_id === this.data.entry_id ? "selected" : ""}>${escapeHtml(entry.title)}</option>`).join("")}</select></label>` : ""}${this.view === "devices" ? this.devicesView() : this.view === "discovery" ? this.discoveryView() : this.view === "diagnostics" ? this.diagnosticsView() : this.settingsView()}`}${this.editor()}${this.bulkEditor()}</main></div>`;
+    ${this.loading && !this.data ? "<p>Caricamento in corso…</p>" : !this.data ? '<button data-action="retry">Riprova</button>' : `${this.data.entries?.length > 1 ? `<label>Gateway <select id="entry" ${this.scanning || this.gatewayDiscovering ? "disabled" : ""}>${this.data.entries.map((entry) => `<option value="${escapeHtml(entry.entry_id)}" ${entry.entry_id === this.data.entry_id ? "selected" : ""}>${escapeHtml(entry.title)}</option>`).join("")}</select></label>` : ""}${this.view === "devices" ? this.devicesView() : this.view === "discovery" ? this.discoveryView() : this.view === "diagnostics" ? this.diagnosticsView() : this.settingsView()}`}${this.editor()}${this.bulkEditor()}</main></div>`;
     if (this.importDraft?.source !== "discovery" && this.importDraft && this.view === "devices") {
       root.querySelector(".stats").insertAdjacentHTML("afterend", this.importView());
     }
@@ -1160,6 +1207,12 @@ class MyHomeServer1Panel extends HTMLElement {
         if (submit.isConnected) submit.disabled = false;
       }
     });
+    root.querySelector('[data-action="discover-gateways"]')?.addEventListener("click", () => this.discoverGateways(true));
+    root.querySelectorAll("[data-gateway-candidate]").forEach(button => button.addEventListener("click", () => {
+      const candidate = this.gatewayCandidates[Number(button.dataset.gatewayCandidate)];
+      const form = root.querySelector("#gateway-form");
+      if (candidate && form) { form.elements.host.value = candidate.host; form.elements.port.value = candidate.port; form.elements.password.value = ""; form.elements.password.focus(); }
+    }));
     root.querySelector("#gateway-form")?.addEventListener("reset", (event) => {
       event.preventDefault();
       if (this.busy || this.loading) return;
