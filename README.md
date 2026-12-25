@@ -1,5 +1,7 @@
 # BTicino MyHomeServer1
 
+L’integrazione, inclusa `mhs1lib`, è distribuita con [GNU GPL versione 3](LICENSE) (`GPL-3.0-only`).
+
 Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.10.0**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
 
 ## Prima di iniziare
