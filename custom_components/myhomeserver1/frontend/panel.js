@@ -723,14 +723,14 @@ class MyHomeServer1Panel extends HTMLElement {
     }
   }
 
-  async discoverGateways(active) {
+  async discoverGateways(active, full = false) {
     if (this.busy || this.loading || this.gatewayDiscovering || !this.data) return;
     const entryId = this.data.entry_id;
     const form = this.shadowRoot.querySelector("#gateway-form");
     if (form) this.gatewayDraft = {...this.data.gateway, host: form.elements.host.value, port: form.elements.port.value, export_folder: form.elements.export_folder.value};
     this.gatewayDiscovering = true; this.renderPreservingGatewayForm();
     try {
-      const result = await this._hass.callWS({type:"myhomeserver1/gateway_discovery", entry_id:entryId, active});
+      const result = await this._hass.callWS({type:"myhomeserver1/gateway_discovery", entry_id:entryId, active, ...(full ? {full} : {})});
       if (this.data?.entry_id !== entryId) return;
       this.gatewayCandidates = result.candidates || [];
       if (active) this.notice = this.gatewayCandidates.length ? "Seleziona un gateway e verifica le credenziali." : "Nessun gateway rilevato. Puoi inserire i dati manualmente.";
@@ -741,7 +741,7 @@ class MyHomeServer1Panel extends HTMLElement {
 
   settingsView() {
     const gateway = this.gatewayDraft || this.data.gateway || {};
-    return `<div class="grid"><section class="panel"><h2>Ricerca gateway</h2><p>Rileva i gateway nella rete locale. Ogni candidato va verificato con la password OpenWebNet.</p><button type="button" data-action="discover-gateways" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${this.gatewayDiscovering ? "Ricerca in corso…" : "Cerca gateway"}</button>${this.gatewayCandidates.map((candidate,index) => `<p><button type="button" data-gateway-candidate="${index}" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(candidate.name)} — ${escapeHtml(candidate.host)} (${escapeHtml(candidate.source)})</button></p>`).join("")}</section><form class="panel" id="gateway-form"><h2>Connessione al gateway</h2>${this.data.setup_pending ? "<p>Completa la prima configurazione per attivare i dispositivi.</p>" : ""}
+    return `<div class="grid"><section class="panel"><h2>Ricerca gateway</h2><p>Rileva i gateway nella rete locale. Ogni candidato va verificato con la password OpenWebNet.</p><button type="button" data-action="discover-gateways" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${this.gatewayDiscovering ? "Ricerca in corso…" : "Cerca gateway"}</button>${this.gatewayCandidates.map((candidate,index) => `<p><button type="button" data-gateway-candidate="${index}" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(candidate.name)} — ${escapeHtml(candidate.host)} (${escapeHtml(candidate.source === 'mdns' ? 'mDNS' : candidate.source)})</button></p>`).join("")}</section><form class="panel" id="gateway-form"><h2>Connessione al gateway</h2>${this.data.setup_pending ? "<p>Completa la prima configurazione per attivare i dispositivi.</p>" : ""}
       <label>Host o indirizzo IP<input name="host" required maxlength="253" value="${escapeHtml(gateway.host)}"></label>
       <label>Porta OpenWebNet<input type="number" name="port" required min="1" max="65535" value="${escapeHtml(gateway.port || 20000)}"></label>
       <label>Password OpenWebNet<input type="password" name="password" autocomplete="new-password" placeholder="${gateway.password_configured ? "Reinserisci se cambi host o porta" : "Inserisci la password"}"></label>
@@ -1207,7 +1207,7 @@ class MyHomeServer1Panel extends HTMLElement {
         if (submit.isConnected) submit.disabled = false;
       }
     });
-    root.querySelector('[data-action="discover-gateways"]')?.addEventListener("click", () => this.discoverGateways(true));
+    root.querySelector('[data-action="discover-gateways"]')?.addEventListener("click", () => this.discoverGateways(true, true));
     root.querySelectorAll("[data-gateway-candidate]").forEach(button => button.addEventListener("click", () => {
       const candidate = this.gatewayCandidates[Number(button.dataset.gatewayCandidate)];
       const form = root.querySelector("#gateway-form");

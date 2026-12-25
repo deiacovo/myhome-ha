@@ -6,13 +6,15 @@ Dopo aver scaricato MyHome da HACS, riavvia Home Assistant e torna su questa pag
 
 [![Attiva MyHome](https://img.shields.io/badge/Attiva%20MyHome-0369A1?style=for-the-badge&logo=homeassistant&logoColor=white)](https://my.home-assistant.io/redirect/config_flow_start/?domain=myhomeserver1)
 
-Conferma l’attivazione e apri **MyHome** dalla barra laterale. La ricerca parte automaticamente. Seleziona il gateway, inserisci la password OpenWebNet e premi **Salva**.
+Conferma l’attivazione e apri **MyHome** dalla barra laterale. Alla prima configurazione il pannello cerca automaticamente MyHomeServer1 tramite mDNS e verifica la risposta OpenWebNet senza inviare credenziali. Seleziona il gateway, inserisci la password OpenWebNet e premi **Salva**.
+
+Il modello mostrato prima dell’accesso deriva dal nome annunciato in rete. Controlla l’indirizzo IP prima di inserire la password. Se mDNS non trova il gateway, la ricerca prosegue con SSDP e una scansione locale sulle reti supportate. **Cerca gateway** ripete la ricerca completa. Puoi anche inserire l’indirizzo manualmente.
 
 Se il collegamento non si apre, vai in **Impostazioni → Dispositivi e servizi → Aggiungi integrazione** e cerca **BTicino MyHomeServer1**.
 
 L’integrazione, inclusa `mhs1lib`, è distribuita con [GNU GPL versione 3](LICENSE) (`GPL-3.0-only`).
 
-Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione **0.11.0** è stata provata con Home Assistant **2026.12.3**.
+Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione **0.11.1** è stata provata con Home Assistant **2026.12.3**.
 
 ## Prima di iniziare
 
