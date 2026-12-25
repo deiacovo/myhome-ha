@@ -1,7 +1,7 @@
 {
   "domain": "myhomeserver1",
   "name": "BTicino MyHomeServer1 (OpenWebNet)",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "dependencies": ["frontend", "http", "websocket_api", "panel_custom"],
   "requirements": [],
   "codeowners": ["@deiacovo"],

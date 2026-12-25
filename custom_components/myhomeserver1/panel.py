@@ -569,7 +569,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     await panel_custom.async_register_panel(
         hass, frontend_url_path="myhomeserver1", webcomponent_name="myhomeserver1-panel",
         sidebar_title="MyHome", sidebar_icon="mdi:home-automation",
-        module_url="/myhomeserver1_panel/panel.js?v=0.9.1", require_admin=True,
+        module_url="/myhomeserver1_panel/panel.js?v=0.10.0", require_admin=True,
         config_panel_domain=DOMAIN,
     )
     for handler in (ws_get, ws_save, ws_log, ws_preview, ws_import, ws_export, ws_read_export,

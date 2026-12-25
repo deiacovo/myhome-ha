@@ -55,7 +55,11 @@ class MyHomeServer1Panel extends HTMLElement {
     if (this.data && !this.editing) this.updateStates();
   }
 
-  set narrow(value) { this._narrow = value; }
+  set narrow(value) {
+    this._narrow = value;
+    if (typeof value === "boolean") this.setAttribute("data-ha-narrow", String(value));
+    else this.removeAttribute("data-ha-narrow");
+  }
   set panel(value) { this._panel = value; }
 
   async load(entryId) {
@@ -239,7 +243,7 @@ class MyHomeServer1Panel extends HTMLElement {
     const rows = [...groups.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "it")).map(([key, group]) => {
       const allSelected = group.devices.every(device => this.selection.has(device.where));
       const items = group.devices.map((device) => `<div class="room-device ${this.selection.has(device.where) ? "selected-row" : ""}" role="button" tabindex="0" aria-pressed="${this.selection.has(device.where)}" aria-label="Seleziona ${escapeHtml(device.name)}, ${escapeHtml(group.name)}" data-select-device="${escapeHtml(device.where)}"><div class="room-device-main"><ha-icon icon="mdi:${device.domain === "light" ? "lightbulb" : "power-socket-eu"}" aria-hidden="true"></ha-icon><div><strong>${escapeHtml(device.name)}</strong><small>${device.domain === "light" ? "Luce" : "Interruttore"}</small></div></div><span>Indirizzo ${escapeHtml(device.where)}</span><span class="pill" data-status="${escapeHtml(this.state(device))}" data-state="${escapeHtml(device.where)}">${escapeHtml(this.state(device))}</span><button data-edit="${escapeHtml(device.where)}" aria-label="Modifica ${escapeHtml(device.name)}, ${escapeHtml(group.name)}">Modifica</button></div>`).join("");
-      return `<section aria-label="${escapeHtml(group.name)}"><div class="room-head ${allSelected ? "room-selected" : ""}" role="button" tabindex="0" aria-pressed="${allSelected}" aria-label="Seleziona dispositivi visibili in ${escapeHtml(group.name)}" data-select-room="${escapeHtml(key)}"><ha-icon icon="mdi:home-outline" aria-hidden="true"></ha-icon><strong>${escapeHtml(group.name)}</strong><span>· ${group.devices.length} ${group.devices.length === 1 ? "dispositivo" : "dispositivi"}</span><span class="selection-label">${allSelected ? "Deseleziona stanza" : "Seleziona stanza"}</span></div>${items}</section>`;
+      return `<section aria-label="${escapeHtml(group.name)}"><div class="room-head ${allSelected ? "room-selected" : ""}" role="button" tabindex="0" aria-pressed="${allSelected}" aria-label="Seleziona dispositivi visibili in ${escapeHtml(group.name)}" data-select-room="${escapeHtml(key)}"><ha-icon icon="mdi:home-outline" aria-hidden="true"></ha-icon><strong>${escapeHtml(group.name)}</strong><span>· ${group.devices.length} ${group.devices.length === 1 ? "dispositivo" : "dispositivi"}</span><span class="selection-label"><span>${allSelected ? "Deseleziona stanza" : "Seleziona stanza"}</span></span></div>${items}</section>`;
     }).join("");
     return `<div class="stats"><article><button class="stat-button" data-availability-filter="" aria-pressed="${this.availability === ""}"><strong>${this.data.devices.length}</strong><span>Dispositivi</span></button></article><article><button class="stat-button" data-availability-filter="available" aria-pressed="${this.availability === "available"}"><strong id="available-count">${this.data.devices.filter((d) => this.state(d) !== "Non disponibile").length}</strong><span>Disponibili</span></button></article><article><button class="stat-button" data-availability-filter="unavailable" aria-pressed="${this.availability === "unavailable"}"><strong id="unavailable-count">${this.data.devices.filter((d) => this.state(d) === "Non disponibile").length}</strong><span>Non disponibili</span></button></article></div>
       <section class="panel devices-panel"><div class="panel-head"><div><h2>Dispositivi</h2><p>Consulta e organizza i dispositivi configurati, stanza per stanza.</p></div><div class="actions"><details class="transfer"><summary>Importa / esporta</summary><div class="transfer-menu"><button data-action="download">Scarica JSON</button><button data-action="export">Esporta sul Raspberry</button><button data-action="import">Importa JSON</button><button data-action="import-raspberry">Importa dal Raspberry</button><input id="import-file" type="file" accept=".json,application/json" hidden></div></details><button class="primary" data-action="add">Aggiungi dispositivo</button></div></div>
@@ -247,7 +251,40 @@ class MyHomeServer1Panel extends HTMLElement {
       <label><span class="sr">Tipo</span><select id="type"><option value="">Tutti i tipi</option><option value="light" ${this.type === "light" ? "selected" : ""}>Luci</option><option value="switch" ${this.type === "switch" ? "selected" : ""}>Interruttori</option></select></label>
       <label><span class="sr">Disponibilità</span><select id="availability"><option value="">Tutti gli stati</option><option value="available" ${this.availability === "available" ? "selected" : ""}>Disponibili</option><option value="unavailable" ${this.availability === "unavailable" ? "selected" : ""}>Non disponibili</option></select></label>
       <label><span class="sr">Ordina</span><select id="sort"><option value="name" ${this.sort === "name" ? "selected" : ""}>Ordina per nome</option><option value="where" ${this.sort === "where" ? "selected" : ""}>Ordina per indirizzo</option><option value="domain" ${this.sort === "domain" ? "selected" : ""}>Ordina per tipo</option></select></label><label><span class="sr">Area</span><select id="area"><option value="">Tutte le aree</option>${(this.data.areas || []).map((item) => `<option value="${escapeHtml(item.area_id)}" ${this.area === item.area_id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></label></div>
-      <div class="room-list">${rows || '<div class="empty"><strong>Nessun dispositivo trovato</strong><p>Prova a cambiare ricerca o filtri.</p><button type="button" data-action="clear-filters">Cancella filtri</button></div>'}</div><p class="caption" role="status" aria-live="polite">${devices.length} di ${this.data.devices.length} dispositivi</p></section>${this.selection.size ? `<div class="selection-bar" role="region" aria-label="Selezione dispositivi"><div><strong>${this.selection.size} ${this.selection.size === 1 ? "dispositivo selezionato" : "dispositivi selezionati"}</strong><small>${[...this.selection].filter(where => !devices.some(device => device.where === where)).length} fuori dai risultati</small></div><button data-action="clear-selection">Deseleziona tutti</button><button class="primary" data-action="assign-room">Assegna stanza</button></div>` : ""}${this.bulkUndo ? `<div class="bulk-undo" role="status">Assegnazione completata. <button data-action="undo-bulk" ${this.busy ? "disabled" : ""}>Ripristina</button></div>` : ""}`;
+      <div class="room-list">${rows || '<div class="empty"><strong>Nessun dispositivo trovato</strong><p>Prova a cambiare ricerca o filtri.</p><button type="button" data-action="clear-filters">Cancella filtri</button></div>'}</div><p class="caption" role="status" aria-live="polite">${devices.length} di ${this.data.devices.length} dispositivi</p></section>${this.selectionBar(devices)}${this.bulkUndo ? `<div class="bulk-undo" role="status">Assegnazione completata. <button data-action="undo-bulk" ${this.busy ? "disabled" : ""}>Ripristina</button></div>` : ""}`;
+  }
+
+  selectionBar(devices) {
+    const visible = new Set(devices.map(device => device.where));
+    const count = this.selection.size;
+    const outside = [...this.selection].filter(where => !visible.has(where)).length;
+    return `<div class="selection-bar" role="region" aria-label="Selezione dispositivi" ${count ? "" : "hidden"}><div aria-live="polite" aria-atomic="true"><strong data-selection-count>${count} ${count === 1 ? "dispositivo selezionato" : "dispositivi selezionati"}</strong><small data-selection-outside>${outside} fuori dai risultati</small></div><button data-action="clear-selection">Deseleziona tutti</button><button class="primary" data-action="assign-room">Assegna stanza</button></div>`;
+  }
+
+  updateDeviceSelection() {
+    const root = this.shadowRoot;
+    const visible = new Set();
+    root.querySelectorAll("[data-select-device]").forEach(row => {
+      const where = row.dataset.selectDevice;
+      visible.add(where);
+      const selected = this.selection.has(where);
+      row.classList.toggle("selected-row", selected);
+      row.setAttribute("aria-pressed", String(selected));
+    });
+    root.querySelectorAll("[data-select-room]").forEach(room => {
+      const rows = [...room.parentElement.querySelectorAll("[data-select-device]")];
+      const selected = rows.length > 0 && rows.every(row => this.selection.has(row.dataset.selectDevice));
+      room.classList.toggle("room-selected", selected);
+      room.setAttribute("aria-pressed", String(selected));
+      room.querySelector(".selection-label span").textContent = selected ? "Deseleziona stanza" : "Seleziona stanza";
+    });
+    const bar = root.querySelector(".selection-bar");
+    if (!bar) return;
+    const count = this.selection.size;
+    const outside = [...this.selection].filter(where => !visible.has(where)).length;
+    bar.querySelector("[data-selection-count]").textContent = `${count} ${count === 1 ? "dispositivo selezionato" : "dispositivi selezionati"}`;
+    bar.querySelector("[data-selection-outside]").textContent = `${outside} fuori dai risultati`;
+    bar.hidden = count === 0;
   }
 
   bulkEditor() {
@@ -837,7 +874,31 @@ class MyHomeServer1Panel extends HTMLElement {
         table,tbody,tr,td{display:block;width:100%}thead{display:none}tr{border:1px solid var(--divider-color,#ddd);border-radius:10px;margin-bottom:10px;padding:10px}td{display:flex;justify-content:space-between;gap:10px;border:0;padding:5px;overflow-wrap:anywhere}td[data-label]:before{content:attr(data-label);font-size:11px;color:var(--secondary-text-color,#526672)}td:first-child{justify-content:flex-start;align-items:center}td:first-child ha-icon{flex-shrink:0}
       }
       @media(max-width:700px){nav{width:auto;padding:10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}nav strong{display:none}nav button{width:100%;padding:9px;white-space:normal;margin:0}nav ha-icon{margin-right:5px}main{padding:0 14px 24px}.page-header{min-height:90px}.page-header h1{font-size:23px}.gateway-status{white-space:normal}.stats article{padding:12px 8px}.filters label{min-width:0}.transfer{grid-column:1/-1}.transfer summary{text-align:center}.transfer-menu{left:0;right:auto;max-width:100%}td:first-child{justify-content:flex-start;align-items:center}td:first-child ha-icon{flex-shrink:0}}
-    </style><div class="layout"><nav aria-label="MyHome"><strong>MyHome</strong>${[["devices","Dispositivi","view-dashboard-outline"],["discovery","Scoperti","radar"],["diagnostics","Diagnostica","pulse"],["settings","Impostazioni","cog-outline"]].map(([key,title,icon]) => `<button data-view="${key}" ${this.scanning ? "disabled" : ""} class="${this.view === key ? "active" : ""}" ${this.view === key ? 'aria-current="page"' : ""}><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${title}</button>`).join("")}</nav><main><header class="page-header"><div><div class="crumb">MYHOME / GESTIONE</div><h1>${({devices:"Dispositivi",discovery:"Dispositivi scoperti",diagnostics:"Diagnostica",settings:"Impostazioni"})[this.view] || "MyHome"}</h1></div>${this.data ? `<span class="gateway-status ${this.data.connected ? "connected" : ""}">Gateway ${this.data.connected ? "connesso" : "non connesso"}</span>` : ""}</header>
+      .selection-bar[hidden]{display:none}
+      .room-head .selection-label{display:grid;flex:0 0 100px;min-width:0;line-height:1.3}
+      .room-head .selection-label::before,.room-head .selection-label::after,.room-head .selection-label>span{grid-area:1 / 1;overflow-wrap:anywhere;color:inherit}
+      .room-head .selection-label::before{content:"Seleziona stanza";visibility:hidden}
+      .room-head .selection-label::after{content:"Deseleziona stanza";visibility:hidden}
+      @container (max-width:700px){
+        .room-head{display:grid;grid-template-columns:18px minmax(0,1fr) 100px;gap:4px 8px}
+        .room-head>ha-icon{grid-column:1;grid-row:1;align-self:start}
+        .room-head>strong{grid-column:2;grid-row:1;min-width:0;overflow-wrap:anywhere}
+        .room-head>span:not(.selection-label){grid-column:2;grid-row:2;min-width:0;overflow-wrap:anywhere}
+        .room-head .selection-label{grid-column:3;grid-row:1 / span 2;width:100%;margin-left:0}
+      }
+      .ha-mobile-header{display:none;position:sticky;top:0;z-index:6;align-items:center;gap:12px;padding:4px 14px;background:#14243c;color:#fff;min-height:56px;border-bottom:1px solid #294260}
+      .ha-mobile-header button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:44px;height:44px;padding:0;border:1px solid #789bcf;border-radius:8px;background:#294260;color:#fff}
+      .ha-mobile-header button ha-icon{--mdc-icon-size:24px}.ha-mobile-header strong{font-size:20px;letter-spacing:-.3px}
+      :host([data-ha-narrow="true"]) .ha-mobile-header{display:flex}
+      @media(max-width:870px){:host(:not([data-ha-narrow])) .ha-mobile-header{display:flex}}
+      @media(max-width:700px){
+        main.devices-content{padding-bottom:calc(180px + env(safe-area-inset-bottom))}
+        .selection-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;bottom:max(12px,env(safe-area-inset-bottom));padding:12px}
+        .selection-bar>div{grid-column:1 / -1}
+        .selection-bar button{min-width:0;width:100%;margin:0;padding:10px 4px;font-size:13px}
+        .selection-bar .primary{margin:0}
+      }
+    </style><header class="ha-mobile-header"><button type="button" data-action="ha-menu" aria-label="Apri menu Home Assistant" title="Apri menu Home Assistant"><ha-icon icon="mdi:menu" aria-hidden="true"></ha-icon></button><strong>MyHome</strong></header><div class="layout"><nav aria-label="MyHome"><strong>MyHome</strong>${[["devices","Dispositivi","view-dashboard-outline"],["discovery","Scoperti","radar"],["diagnostics","Diagnostica","pulse"],["settings","Impostazioni","cog-outline"]].map(([key,title,icon]) => `<button data-view="${key}" ${this.scanning ? "disabled" : ""} class="${this.view === key ? "active" : ""}" ${this.view === key ? 'aria-current="page"' : ""}><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${title}</button>`).join("")}</nav><main class="${this.view === "devices" ? "devices-content" : ""}"><header class="page-header"><div><div class="crumb">MYHOME / GESTIONE</div><h1>${({devices:"Dispositivi",discovery:"Dispositivi scoperti",diagnostics:"Diagnostica",settings:"Impostazioni"})[this.view] || "MyHome"}</h1></div>${this.data ? `<span class="gateway-status ${this.data.connected ? "connected" : ""}">Gateway ${this.data.connected ? "connesso" : "non connesso"}</span>` : ""}</header>
     ${this.error ? `<p class="error" role="alert">${escapeHtml(this.error)}</p>` : ""}${this.notice ? `<p class="notice" role="status">${escapeHtml(this.notice)}</p>` : ""}
     ${this.loading && !this.data ? "<p>Caricamento in corso…</p>" : !this.data ? '<button data-action="retry">Riprova</button>' : `${this.data.entries?.length > 1 ? `<label>Gateway <select id="entry" ${this.scanning ? "disabled" : ""}>${this.data.entries.map((entry) => `<option value="${escapeHtml(entry.entry_id)}" ${entry.entry_id === this.data.entry_id ? "selected" : ""}>${escapeHtml(entry.title)}</option>`).join("")}</select></label>` : ""}${this.view === "devices" ? this.devicesView() : this.view === "discovery" ? this.discoveryView() : this.view === "diagnostics" ? this.diagnosticsView() : this.settingsView()}`}${this.editor()}${this.bulkEditor()}</main></div>`;
     if (this.importDraft?.source !== "discovery" && this.importDraft && this.view === "devices") {
@@ -877,6 +938,9 @@ class MyHomeServer1Panel extends HTMLElement {
         if (!this.busy) { this.returnFocusWhere = this.editing?.original; this.editing = null; this.bulkDraft = null; this.render(); }
       });
     }
+    root.querySelector('[data-action="ha-menu"]')?.addEventListener("click", () => {
+      this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+    });
     const toggleSelection = (element, action) => {
       element.addEventListener("click", event => { if (!this.busy && !event.target.closest("button")) action(); });
       element.addEventListener("keydown", event => { if (event.target === element && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); if (!this.busy) action(); } });
@@ -884,16 +948,21 @@ class MyHomeServer1Panel extends HTMLElement {
     root.querySelectorAll("[data-select-device]").forEach(element => toggleSelection(element, () => {
       const where = element.dataset.selectDevice;
       this.selection.has(where) ? this.selection.delete(where) : this.selection.add(where);
-      this.render(); [...root.querySelectorAll("[data-select-device]")].find(item => item.dataset.selectDevice === where)?.focus();
+      this.updateDeviceSelection();
     }));
     root.querySelectorAll("[data-select-room]").forEach(element => toggleSelection(element, () => {
-      const key = element.dataset.selectRoom;
-      const visible = this.visibleDevices().filter(device => (device.area_id || "") === key);
-      const remove = visible.every(device => this.selection.has(device.where));
-      visible.forEach(device => remove ? this.selection.delete(device.where) : this.selection.add(device.where));
-      this.render(); [...root.querySelectorAll("[data-select-room]")].find(item => item.dataset.selectRoom === key)?.focus();
+      const visible = [...element.parentElement.querySelectorAll("[data-select-device]")].map(row => row.dataset.selectDevice);
+      const remove = visible.every(where => this.selection.has(where));
+      visible.forEach(where => remove ? this.selection.delete(where) : this.selection.add(where));
+      this.updateDeviceSelection();
     }));
-    root.querySelector('[data-action="clear-selection"]')?.addEventListener("click", () => { if (this.busy) return; this.selection.clear(); this.render(); root.querySelector("#search")?.focus(); });
+    root.querySelector('[data-action="clear-selection"]')?.addEventListener("click", (event) => {
+      if (this.busy) return;
+      const previous = root.querySelector(".selected-row") || root.querySelector("[data-select-device]");
+      this.selection.clear();
+      this.updateDeviceSelection();
+      if (event.detail === 0) (previous || root.querySelector("#search"))?.focus({ preventScroll: true });
+    });
     root.querySelector('[data-action="assign-room"]')?.addEventListener("click", () => { if (this.busy || this.loading) return; this.bulkDraft = { entryId: this.data.entry_id, revision: this.data.revision, area: "", error: "" }; this.render(); root.querySelector("#bulk-area")?.focus(); });
     root.querySelector('[data-action="cancel-bulk"]')?.addEventListener("click", () => { if (!this.busy) { this.bulkDraft = null; this.render(); root.querySelector('[data-action="assign-room"]')?.focus(); } });
     root.querySelectorAll("[data-remove-selected]").forEach(button => button.addEventListener("click", () => { if (this.busy) return; this.selection.delete(button.dataset.removeSelected); if (!this.selection.size) this.bulkDraft = null; this.render(); (root.querySelector("[data-remove-selected]") || root.querySelector("#search"))?.focus(); }));

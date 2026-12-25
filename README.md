@@ -1,6 +1,6 @@
 # BTicino MyHomeServer1
 
-Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.9.1**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
+Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione presente è la **0.10.0**; la verifica di riferimento usa Home Assistant **2026.12.3**. Non sono dichiarate compatibilità con versioni precedenti.
 
 ## Prima di iniziare
 
@@ -8,7 +8,7 @@ Servono un'installazione Home Assistant accessibile, un gateway raggiungibile e 
 
 ## Installazione manuale da ZIP
 
-1. Scaricare `myhomeserver1-0.9.1.zip` e aprirlo sul proprio computer.
+1. Scaricare `myhomeserver1-0.10.0.zip` e aprirlo sul proprio computer.
 2. Copiare la cartella `custom_components/myhomeserver1` del pacchetto nella cartella di configurazione di Home Assistant, ottenendo `<config>/custom_components/myhomeserver1/manifest.json`.
 3. Riavviare Home Assistant.
 4. In **Impostazioni → Dispositivi e servizi**, aggiungere e configurare **BTicino MyHomeServer1 (OpenWebNet)** con i dati del gateway. Aprire quindi **MyHome**.
@@ -25,6 +25,8 @@ Per partire con gli ID liberi, rimuovi la configurazione precedente dopo aver ve
 Cerca per nome, stanza o indirizzo. Tocca una riga per selezionarla o il titolo della stanza per selezionare i dispositivi visibili in quella stanza. La selezione resta attiva cambiando filtro. Con **Assegna stanza** controlla il riepilogo, scegli la destinazione e conferma. **Ripristina** recupera le stanze precedenti dopo l'assegnazione. Per cambiare un singolo dispositivo usa **Modifica**.
 
 ## Uso
+
+Su mobile, il pulsante menu accanto al titolo MyHome nella barra superiore apre la navigazione di Home Assistant anche durante lo scorrimento. La selezione dei dispositivi aggiorna soltanto le righe e la barra delle azioni multiple, senza ridisegnare la pagina.
 
 Il pannello MyHome permette di gestire dispositivi e aree, importare ed esportare JSON, cercare indirizzi in **Scoperti**, consultare diagnostica e monitor e modificare le impostazioni del gateway. I candidati scoperti o importati richiedono verifica e conferma prima di essere aggiunti. Una ricerca senza risposta non prova che un dispositivo sia assente. Dopo un comando, verificare lo stato effettivo tramite gli aggiornamenti del BUS o una successiva lettura.
 
