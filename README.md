@@ -14,7 +14,7 @@ Se il collegamento non si apre, vai in **Impostazioni → Dispositivi e servizi 
 
 L’integrazione, inclusa `mhs1lib`, è distribuita con [GNU GPL versione 3](LICENSE) (`GPL-3.0-only`).
 
-Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione **0.11.1** è stata provata con Home Assistant **2026.12.3**.
+Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione **0.11.2** è stata provata con Home Assistant **2026.12.3**.
 
 ## Prima di iniziare
 
@@ -26,7 +26,7 @@ Servono un'installazione Home Assistant accessibile, un gateway raggiungibile e 
 2. Copiare la cartella `custom_components/myhomeserver1` del pacchetto nella cartella di configurazione di Home Assistant, ottenendo `<config>/custom_components/myhomeserver1/manifest.json`.
 3. Riavviare Home Assistant.
 4. Seguire le istruzioni di prima attivazione in cima alla pagina.
-5. Una nuova configurazione non include un inventario di dispositivi: usare la ricerca in **Scoperti** o importare un JSON, quindi verificare i dispositivi prima di aggiungerli.
+5. Apri **Scoperti** o importa un JSON, quindi verifica i dispositivi prima di aggiungerli. La scheda aggiorna automaticamente lo stato del gateway e i rilevamenti all’apertura e ogni tre secondi. **Cerca dispositivi** avvia una ricerca attiva sul BUS.
 
 ## Passaggio dalla 0.7.0
 

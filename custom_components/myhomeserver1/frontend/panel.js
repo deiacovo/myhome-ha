@@ -29,6 +29,7 @@ class MyHomeServer1Panel extends HTMLElement {
     this.bulkDraft = null;
     this.bulkUndo = null;
     this.discoverySelection = new Set();
+    this.discoverySession = null;
     this.discoveryDraft = null;
     this.scanning = false;
     this.scanCancelling = false;
@@ -51,6 +52,8 @@ class MyHomeServer1Panel extends HTMLElement {
 
   set hass(value) {
     this._hass = value;
+    if (value?.connected === false) this.stopDiscoveryLive();
+    else this.startDiscoveryLive();
     if (value?.connected === false && this.monitor) this.closeMonitor();
     if (value?.connected === false) this.stopDiagnosticsLive();
     else if (this.isConnected && this.view === "diagnostics" && this.data && !this.loading) this.startDiagnosticsLive();
@@ -67,6 +70,7 @@ class MyHomeServer1Panel extends HTMLElement {
 
   async load(entryId) {
     if (this.loading || this.gatewayDiscovering) return;
+    this.stopDiscoveryLive();
     this.stopDiagnosticsLive();
     if (entryId && this.data && entryId !== this.data.entry_id) {
       this.entryGeneration++;
@@ -100,6 +104,7 @@ class MyHomeServer1Panel extends HTMLElement {
     } finally {
       this.loading = false;
       this.render();
+      this.startDiscoveryLive();
       this.startDiagnosticsLive();
       if (this.data?.setup_pending && !this.gatewayDiscoveryChecked.has(this.data.entry_id)) {
         this.gatewayDiscoveryChecked.add(this.data.entry_id);
@@ -358,6 +363,26 @@ class MyHomeServer1Panel extends HTMLElement {
     } finally { this.busy = false; this.render(); }
   }
 
+  bindDiscoveryPanel(root) {
+    root.querySelector('[data-action="scan"]')?.addEventListener("click", () => this.scanDevices());
+    root.querySelector('[data-action="scan-cancel"]')?.addEventListener("click", () => this.cancelScan());
+    root.querySelectorAll("[data-discovery-select]").forEach(input => input.addEventListener("change", () => {
+      if (input.checked) this.discoverySelection.add(input.dataset.discoverySelect);
+      else this.discoverySelection.delete(input.dataset.discoverySelect);
+      this.render();
+    }));
+    root.querySelector('[data-action="configure-selected"]')?.addEventListener("click", () => this.openDiscoveryEditor());
+    root.querySelector("#show-ignored")?.addEventListener("change", (event) => {
+      this.showIgnored = event.target.checked;
+      this.render();
+      this.shadowRoot.querySelector("#show-ignored")?.focus();
+    });
+    root.querySelectorAll("[data-ignore-where]").forEach((button) => button.addEventListener("click", () =>
+      this.setDiscoveryIgnored(button.dataset.ignoreWho, button.dataset.ignoreWhere, button.dataset.ignoreValue === "true")
+    ));
+    root.querySelectorAll("[data-add-discovered]").forEach((button) => button.addEventListener("click", () => this.openEditor(null, button.dataset.addDiscovered)));
+  }
+
   discoveryView() {
     const readOnly = this.data.discovery_writable === false;
     const discovered = (this.data.discovered || []).filter(item => Boolean(item.ignored) === this.showIgnored);
@@ -372,7 +397,7 @@ class MyHomeServer1Panel extends HTMLElement {
         : `<button data-add-discovered="${where}" ${this.busy || this.loading ? "disabled" : ""}>Aggiungi</button><button data-ignore-where="${where}" data-ignore-who="${who}" data-ignore-value="true" aria-label="Ignora indirizzo ${where}" ${readOnly || this.busy || this.loading ? "disabled" : ""}>Ignora</button>`;
       return `<div class="discovered"><div>${item.ignored ? "" : `<label><input type="checkbox" data-discovery-select="${where}" ${this.discoverySelection.has(item.where) ? "checked" : ""} ${this.busy || this.loading ? "disabled" : ""}> Seleziona</label> `}<strong>Indirizzo ${where}</strong>${item.ignored ? " · Ignorato" : ""}<p>WHO ${who} · ultimo stato osservato ${escapeHtml(state)} · rilevamenti ${escapeHtml(item.count)} · origine ${item.source === "scan" ? "ricerca" : "evento bus"}<br>Ultimo rilevamento ${escapeHtml(date)}</p></div><div class="actions">${actions}</div></div>`;
     }).join("");
-    return `<section class="panel discovery-panel"><div class="panel-head"><h2>Dispositivi scoperti</h2><div class="actions"><button data-action="refresh" ${this.busy || this.loading ? "disabled" : ""}>Aggiorna</button><button class="primary" data-action="scan" ${this.busy || this.loading || !this.data.connected ? "disabled" : ""}>Cerca dispositivi</button>${this.scanning ? `<button data-action="scan-cancel" ${this.scanCancelling ? "disabled" : ""}>Annulla ricerca</button>` : ""}</div></div><p>Gli indirizzi compaiono quando il gateway riceve eventi. La ricerca richiede lo stato dei dispositivi senza azionarli. Aggiorna rilegge gli indirizzi già rilevati.</p>
+    return `<section class="panel discovery-panel"><div class="panel-head"><h2>Dispositivi scoperti</h2><div class="actions"><button class="primary" data-action="scan" ${this.busy || this.loading || !this.data.connected ? "disabled" : ""}>Cerca dispositivi</button>${this.scanning ? `<button data-action="scan-cancel" ${this.scanCancelling ? "disabled" : ""}>Annulla ricerca</button>` : ""}</div></div><p>Gli indirizzi compaiono quando il gateway riceve eventi. La ricerca richiede lo stato dei dispositivi senza azionarli.</p><p class=discovery-error role=status hidden>Aggiornamento non riuscito. Riprovo tra poco.</p>
       ${readOnly ? '<p role="alert">Archivio degli scoperti non disponibile. I rilevamenti temporanei possono andare persi al riavvio.</p>' : '<p>I rilevamenti restano disponibili dopo il riavvio.</p>'}
       ${this.data.connected ? "" : '<p>Gateway non connesso. Mostro gli ultimi rilevamenti.</p>'}
       <label class="discovery-filter"><input id="show-ignored" type="checkbox" ${this.showIgnored ? "checked" : ""} ${this.busy || this.loading ? "disabled" : ""}> Mostra ignorati</label>
@@ -487,9 +512,68 @@ class MyHomeServer1Panel extends HTMLElement {
     }
   }
 
-  connectedCallback() { this.startDiagnosticsLive(); }
+  connectedCallback() { this.startDiagnosticsLive(); this.startDiscoveryLive(); }
 
-  disconnectedCallback() { this.stopDiagnosticsLive(); this.closeMonitor(); }
+  disconnectedCallback() { this.stopDiscoveryLive(); this.stopDiagnosticsLive(); this.closeMonitor(); }
+
+  stopDiscoveryLive() {
+    clearTimeout(this.discoverySession?.timer);
+    this.discoverySession = null;
+  }
+
+  startDiscoveryLive() {
+    if (this.discoverySession || this.view !== "discovery" || !this.isConnected ||
+        !this.data || this.loading || !this._hass || this._hass.connected === false) return;
+    const session = this.discoverySession = {};
+    const entryId = this.data.entry_id;
+    const poll = async () => {
+      try {
+        if (this.busy || this.loading || this.scanning) return;
+        const result = await this._hass.callWS({type: "myhomeserver1/get", entry_id: entryId});
+        if (session !== this.discoverySession || this.busy || this.loading || this.scanning ||
+            result.entry_id !== entryId || this.data.entry_id !== entryId) return;
+        const root = this.shadowRoot;
+        const panel = root.querySelector(".discovery-panel");
+        if (!panel) return;
+        const error = panel.querySelector(".discovery-error");
+        error.hidden = true;
+        const changed = this.data.connected !== result.connected ||
+          this.data.discovery_writable !== result.discovery_writable ||
+          JSON.stringify(this.data.discovered) !== JSON.stringify(result.discovered);
+        if (!changed) return;
+        // Keep the configuration revision and unsaved editors intact.
+        this.data.connected = result.connected;
+        this.data.discovered = result.discovered;
+        this.data.discovery_writable = result.discovery_writable;
+        const available = new Set((result.discovered || []).filter(d => !d.ignored).map(d => d.where));
+        for (const where of this.discoverySelection) {
+          if (!available.has(where)) this.discoverySelection.delete(where);
+        }
+        const gateway = root.querySelector(".gateway-status");
+        gateway.textContent = result.connected ? "Gateway connesso" : "Gateway non connesso";
+        gateway.classList.toggle("connected", Boolean(result.connected));
+        const focus = root.activeElement;
+        const template = document.createElement("template");
+        template.innerHTML = this.discoveryView();
+        const next = template.content.firstElementChild;
+        this.bindDiscoveryPanel(next);
+        panel.replaceWith(next);
+        if (focus && panel.contains(focus)) {
+          const target = [...next.querySelectorAll("button,input")].find(el =>
+            el.id === focus.id && JSON.stringify(el.dataset) === JSON.stringify(focus.dataset));
+          target?.focus({preventScroll: true});
+        }
+      } catch {
+        if (session === this.discoverySession) {
+          const error = this.shadowRoot.querySelector(".discovery-error");
+          if (error) error.hidden = false;
+        }
+      } finally {
+        if (session === this.discoverySession) session.timer = setTimeout(poll, 3000);
+      }
+    };
+    poll();
+  }
 
   stopDiagnosticsLive() {
     clearTimeout(this.liveTimer);
@@ -1016,7 +1100,7 @@ class MyHomeServer1Panel extends HTMLElement {
     root.querySelector("#bulk-area")?.addEventListener("change", event => { this.bulkDraft.area = event.target.value; });
     root.querySelector("#bulk-form")?.addEventListener("submit", event => { event.preventDefault(); if (event.currentTarget.reportValidity()) this.saveBulk(); });
     root.querySelector('[data-action="undo-bulk"]')?.addEventListener("click", () => this.saveBulk(true));
-    root.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => { if(this.view === "diagnostics" && button.dataset.view !== "diagnostics") { this.stopDiagnosticsLive(); this.closeMonitor(); } this.view = button.dataset.view; this.notice = ""; this.render(); this.startDiagnosticsLive(); }));
+    root.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => { if(this.view === "diagnostics" && button.dataset.view !== "diagnostics") { this.stopDiagnosticsLive(); this.closeMonitor(); } this.stopDiscoveryLive(); this.view = button.dataset.view; this.notice = ""; this.render(); this.startDiscoveryLive(); this.startDiagnosticsLive(); }));
     root.querySelectorAll("[data-monitor]").forEach(button => button.addEventListener("click", () => {
       const action = button.dataset.monitor;
       if (action === "pause") { this.monitorPaused = !this.monitorPaused; if (!this.monitorPaused) this.monitorVisible = [...this.monitorEvents]; this.render(); }
@@ -1123,14 +1207,7 @@ class MyHomeServer1Panel extends HTMLElement {
     root.querySelector('[data-action="commit-import"]')?.addEventListener("click", () => this.commitImport());
     root.querySelector('[data-action="add"]')?.addEventListener("click", () => this.openEditor());
     root.querySelectorAll("[data-edit]").forEach((button) => button.addEventListener("click", () => this.openEditor(button.dataset.edit)));
-    root.querySelector('[data-action="scan"]')?.addEventListener("click", () => this.scanDevices());
-    root.querySelector('[data-action="scan-cancel"]')?.addEventListener("click", () => this.cancelScan());
-    root.querySelectorAll("[data-discovery-select]").forEach(input => input.addEventListener("change", () => {
-      if (input.checked) this.discoverySelection.add(input.dataset.discoverySelect);
-      else this.discoverySelection.delete(input.dataset.discoverySelect);
-      this.render();
-    }));
-    root.querySelector('[data-action="configure-selected"]')?.addEventListener("click", () => this.openDiscoveryEditor());
+    this.bindDiscoveryPanel(root);
     root.querySelector('[data-action="cancel-discovery-editor"]')?.addEventListener("click", () => {
       if (this.busy) return;
       this.discoveryDraft = null;
@@ -1148,15 +1225,6 @@ class MyHomeServer1Panel extends HTMLElement {
       event.preventDefault();
       if (event.currentTarget.reportValidity()) this.verifyDiscovery();
     });
-    root.querySelector("#show-ignored")?.addEventListener("change", (event) => {
-      this.showIgnored = event.target.checked;
-      this.render();
-      this.shadowRoot.querySelector("#show-ignored")?.focus();
-    });
-    root.querySelectorAll("[data-ignore-where]").forEach((button) => button.addEventListener("click", () =>
-      this.setDiscoveryIgnored(button.dataset.ignoreWho, button.dataset.ignoreWhere, button.dataset.ignoreValue === "true")
-    ));
-    root.querySelectorAll("[data-add-discovered]").forEach((button) => button.addEventListener("click", () => this.openEditor(null, button.dataset.addDiscovered)));
     root.querySelector('[data-action="cancel"]')?.addEventListener("click", () => { if (this.busy) return; this.returnFocusWhere = this.editing?.original; this.editing = null; this.error = ""; this.render(); });
     root.querySelector('[data-action="delete"]')?.addEventListener("click", () => {
       const name = this.editing.device.name;
