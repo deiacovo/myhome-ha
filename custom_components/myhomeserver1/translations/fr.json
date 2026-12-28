@@ -1,0 +1,130 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Activer MyHome",
+        "description": "Après confirmation, ouvrez MyHome dans la barre latérale. La recherche de la passerelle démarre automatiquement."
+      },
+      "reconfigure": {
+        "title": "Connexion à MyHomeServer1",
+        "description": "Laissez le mot de passe vide pour conserver le mot de passe actuel. La connexion sera vérifiée avant l’enregistrement. Le dossier d’exportation est relatif à /config/myhome_exports et n’affecte pas les appareils configurés.",
+        "data": {
+          "host": "Hôte",
+          "port": "Port",
+          "password": "Mot de passe",
+          "export_folder": "Dossier d’exportation"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Connexion impossible",
+      "auth_failed": "Échec de l’authentification OpenWebNet.",
+      "invalid_host": "Saisissez un nom d’hôte ou une adresse IPv4 valide.",
+      "invalid_port": "Le port doit être compris entre 1 et 65535.",
+      "invalid_export_folder": "Utilisez un chemin relatif comprenant des lettres, des chiffres, des traits d’union et des tirets bas."
+    },
+    "abort": {
+      "reconfigure_successful": "Connexion vérifiée et configuration mise à jour."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Appareils MHS1",
+        "description": "Configurés : {configured_count} | Détectés en mémoire : {discovered_count} | Modifications non enregistrées : {pending_changes}\n\nAppareils configurés :\n{devices_preview}\n\nAppareils détectés :\n{discovered_preview}\n\nÉtat : {status}",
+        "data": {
+          "action": "Action"
+        }
+      },
+      "diagnostics": {
+        "title": "Diagnostic et journalisation temporaire",
+        "description": "Niveau actuel : {level}. Minutes restantes : {remaining}. Sélectionnez Normal (Normale) pour arrêter. La modification prend effet immédiatement. Le niveau Protocole (Protocollo) inclut les messages applicatifs OpenWebNet.",
+        "data": {
+          "level": "Niveau de journalisation",
+          "minutes": "Durée",
+          "where": "Appareil"
+        }
+      },
+      "add": {
+        "title": "Ajouter un appareil",
+        "data": {
+          "where": "WHERE",
+          "domain": "Type d’entité",
+          "name": "Nom"
+        }
+      },
+      "add_discovered_select": {
+        "title": "Sélectionner un appareil détecté",
+        "description": "Choisissez un appareil détecté via les événements OpenWebNet qui reste à configurer.",
+        "data": {
+          "discovered": "Appareil détecté"
+        }
+      },
+      "add_discovered": {
+        "title": "Ajouter un appareil détecté",
+        "description": "Source de détection : WHERE {where}, WHO {who}.",
+        "data": {
+          "where": "WHERE",
+          "domain": "Type d’entité",
+          "name": "Nom"
+        }
+      },
+      "edit_select": {
+        "title": "Sélectionner un appareil à modifier",
+        "data": {
+          "where": "Appareil"
+        }
+      },
+      "edit": {
+        "title": "Modifier l’appareil",
+        "data": {
+          "where": "WHERE",
+          "domain": "Type d’entité",
+          "name": "Nom"
+        }
+      },
+      "delete": {
+        "title": "Supprimer l’appareil",
+        "data": {
+          "where": "Appareil"
+        }
+      },
+      "import_json": {
+        "title": "Importer du JSON",
+        "description": "Restaurez une sauvegarde JSON complète. Les nouvelles adresses seront vérifiées auprès de la passerelle avant l’enregistrement.",
+        "data": {
+          "json_payload": "Contenu JSON"
+        }
+      },
+      "save": {
+        "title": "Vérifier les appareils avant l’enregistrement",
+        "description": "La vérification de ces appareils auprès de la passerelle a échoué : {failures}. Aucune modification enregistrée. Vous pouvez réessayer."
+      }
+    },
+    "error": {
+      "no_devices": "Aucun appareil configuré",
+      "where_required": "Le champ WHERE est obligatoire",
+      "duplicate_where": "Cette adresse WHERE existe déjà",
+      "unsupported_domain": "Type d’entité non pris en charge",
+      "invalid_log_filter": "Adresse non prise en charge par le filtre de diagnostic.",
+      "device_not_found": "Appareil introuvable",
+      "no_discovered": "Aucun appareil détecté en mémoire",
+      "path_required": "Le chemin est obligatoire",
+      "restore_required": "Liste indisponible. Collez une sauvegarde JSON complète et non vide. Vérifiez les appareils avant d’enregistrer. Fermez puis rouvrez les options pour réessayer de charger la liste.",
+      "json_required": "Le contenu JSON est obligatoire",
+      "invalid_json": "JSON non valide",
+      "invalid_devices_payload": "Vérifiez la liste, l’unicité des adresses et les types autorisés (light ou switch)",
+      "reimport_failed": "Échec de l’importation du fichier",
+      "export_failed": "Échec de l’exportation du fichier",
+      "verification_failed": "Certains appareils n’ont pas renvoyé d’état valide."
+    },
+    "abort": {
+      "setup_pending": "Terminez la connexion à la passerelle dans le panneau MyHome.",
+      "runtime_unavailable": "Lancez la configuration avant d’activer la journalisation.",
+      "reload_failed": "Appareils enregistrés. Échec du rechargement. Consultez les journaux de Home Assistant.",
+      "devices_changed": "Une autre session a mis à jour la liste. Rouvrez les options avant de modifier les appareils.",
+      "save_failed": "Échec de l’enregistrement des options",
+      "use_panel": "Pour importer ou exporter une configuration, ouvrez la section Appareils du panneau MyHome."
+    }
+  }
+}

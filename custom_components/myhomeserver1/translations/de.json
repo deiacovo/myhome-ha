@@ -1,0 +1,130 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MyHome aktivieren",
+        "description": "Öffne nach der Bestätigung MyHome über die Seitenleiste. Die Suche nach dem Gateway startet automatisch."
+      },
+      "reconfigure": {
+        "title": "Verbindung zu MyHomeServer1",
+        "description": "Lass das Passwortfeld leer, um das aktuelle Passwort beizubehalten. Die Verbindung wird vor dem Speichern geprüft. Der Exportordner ist relativ zu /config/myhome_exports und hat keinen Einfluss auf die eingerichteten Geräte.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "password": "Passwort",
+          "export_folder": "Exportordner"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung fehlgeschlagen",
+      "auth_failed": "OpenWebNet-Authentifizierung fehlgeschlagen.",
+      "invalid_host": "Gib einen gültigen Hostnamen oder eine gültige IPv4-Adresse ein.",
+      "invalid_port": "Der Port muss zwischen 1 und 65535 liegen.",
+      "invalid_export_folder": "Verwende einen relativen Ordnerpfad mit Buchstaben, Ziffern, Bindestrichen und Unterstrichen."
+    },
+    "abort": {
+      "reconfigure_successful": "Verbindung geprüft und Konfiguration aktualisiert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MHS1-Geräte",
+        "description": "Eingerichtet: {configured_count} | Im Speicher erkannte Geräte: {discovered_count} | Ungespeicherte Änderungen: {pending_changes}\n\nEingerichtete Geräte:\n{devices_preview}\n\nErkannte Geräte:\n{discovered_preview}\n\nStatus: {status}",
+        "data": {
+          "action": "Aktion"
+        }
+      },
+      "diagnostics": {
+        "title": "Diagnose und temporäre Protokollierung",
+        "description": "Aktuelle Stufe: {level}. Verbleibende Minuten: {remaining}. Wähle Normal (Normale), um die temporäre Protokollierung zu beenden. Die Änderung gilt sofort. Die Stufe Protokoll (Protocollo) umfasst OpenWebNet-Anwendungsnachrichten.",
+        "data": {
+          "level": "Protokollstufe",
+          "minutes": "Dauer",
+          "where": "Gerät"
+        }
+      },
+      "add": {
+        "title": "Gerät hinzufügen",
+        "data": {
+          "where": "WHERE",
+          "domain": "Entitätstyp",
+          "name": "Name"
+        }
+      },
+      "add_discovered_select": {
+        "title": "Erkanntes Gerät auswählen",
+        "description": "Wähle ein über OpenWebNet-Ereignisse erkanntes Gerät aus, das noch eingerichtet werden muss.",
+        "data": {
+          "discovered": "Erkanntes Gerät"
+        }
+      },
+      "add_discovered": {
+        "title": "Erkanntes Gerät hinzufügen",
+        "description": "Erkennungsquelle: WHERE {where}, WHO {who}.",
+        "data": {
+          "where": "WHERE",
+          "domain": "Entitätstyp",
+          "name": "Name"
+        }
+      },
+      "edit_select": {
+        "title": "Gerät zum Bearbeiten auswählen",
+        "data": {
+          "where": "Gerät"
+        }
+      },
+      "edit": {
+        "title": "Gerät bearbeiten",
+        "data": {
+          "where": "WHERE",
+          "domain": "Entitätstyp",
+          "name": "Name"
+        }
+      },
+      "delete": {
+        "title": "Gerät löschen",
+        "data": {
+          "where": "Gerät"
+        }
+      },
+      "import_json": {
+        "title": "JSON importieren",
+        "description": "Stelle eine vollständige JSON-Sicherung wieder her. Neue Adressen werden vor dem Speichern am Gateway geprüft.",
+        "data": {
+          "json_payload": "JSON-Inhalt"
+        }
+      },
+      "save": {
+        "title": "Geräte vor dem Speichern prüfen",
+        "description": "Die Prüfung dieser Geräte am Gateway ist fehlgeschlagen: {failures}. Es wurden keine Änderungen gespeichert. Du kannst die Prüfung wiederholen."
+      }
+    },
+    "error": {
+      "no_devices": "Keine Geräte eingerichtet",
+      "where_required": "WHERE ist erforderlich",
+      "duplicate_where": "WHERE ist bereits vorhanden",
+      "unsupported_domain": "Nicht unterstützter Entitätstyp",
+      "invalid_log_filter": "Diese Adresse wird vom Diagnosefilter nicht unterstützt.",
+      "device_not_found": "Gerät nicht gefunden",
+      "no_discovered": "Keine erkannten Geräte im Speicher",
+      "path_required": "Pfad erforderlich",
+      "restore_required": "Geräteliste nicht verfügbar. Füge eine vollständige, nicht leere JSON-Sicherung ein. Prüfe die Geräte vor dem Speichern. Schließe und öffne die Optionen erneut, um die Liste neu zu laden.",
+      "json_required": "JSON-Inhalt erforderlich",
+      "invalid_json": "Ungültiges JSON",
+      "invalid_devices_payload": "Prüfe die Liste auf eindeutige Adressen und die zulässigen Typen light oder switch",
+      "reimport_failed": "Dateiimport fehlgeschlagen",
+      "export_failed": "Dateiexport fehlgeschlagen",
+      "verification_failed": "Einige Geräte haben keinen gültigen Zustand zurückgegeben."
+    },
+    "abort": {
+      "setup_pending": "Schließe die Verbindung zum Gateway im MyHome-Bereich ab.",
+      "runtime_unavailable": "Starte die Einrichtung, bevor du die Protokollierung aktivierst.",
+      "reload_failed": "Geräte gespeichert. Erneutes Laden fehlgeschlagen. Prüfe die Home Assistant-Protokolle.",
+      "devices_changed": "Eine andere Sitzung hat die Liste aktualisiert. Öffne die Optionen erneut, bevor du Geräte bearbeitest.",
+      "save_failed": "Optionen konnten nicht gespeichert werden",
+      "use_panel": "Öffne im MyHome-Bereich den Abschnitt Geräte, um eine Konfiguration zu importieren oder zu exportieren."
+    }
+  }
+}

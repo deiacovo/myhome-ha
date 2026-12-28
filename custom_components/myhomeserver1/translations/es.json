@@ -1,0 +1,130 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Activar MyHome",
+        "description": "Tras confirmar, abre MyHome en la barra lateral. La búsqueda de la puerta de enlace comenzará automáticamente."
+      },
+      "reconfigure": {
+        "title": "Conexión a MyHomeServer1",
+        "description": "Deja la contraseña en blanco para conservar la actual. Se comprobará la conexión antes de guardar. La carpeta de exportación es relativa a /config/myhome_exports y no afecta a los dispositivos configurados.",
+        "data": {
+          "host": "Host",
+          "port": "Puerto",
+          "password": "Contraseña",
+          "export_folder": "Carpeta de exportación"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No se ha podido establecer la conexión",
+      "auth_failed": "Error de autenticación de OpenWebNet.",
+      "invalid_host": "Introduce un nombre de host o una dirección IPv4 válidos.",
+      "invalid_port": "El puerto debe estar entre 1 y 65535.",
+      "invalid_export_folder": "Usa una ruta de carpeta relativa con letras, números, guiones y guiones bajos."
+    },
+    "abort": {
+      "reconfigure_successful": "Conexión verificada y configuración actualizada."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dispositivos MHS1",
+        "description": "Configurados: {configured_count} | Detectados en memoria: {discovered_count} | Cambios sin guardar: {pending_changes}\n\nDispositivos configurados:\n{devices_preview}\n\nDispositivos detectados:\n{discovered_preview}\n\nEstado: {status}",
+        "data": {
+          "action": "Acción"
+        }
+      },
+      "diagnostics": {
+        "title": "Diagnóstico y registro temporal",
+        "description": "Nivel actual: {level}. Minutos restantes: {remaining}. Selecciona Normal (Normale) para detener el registro temporal. El cambio se aplica de inmediato. El nivel Protocolo (Protocollo) incluye los mensajes de aplicación de OpenWebNet.",
+        "data": {
+          "level": "Nivel de registro",
+          "minutes": "Duración",
+          "where": "Dispositivo"
+        }
+      },
+      "add": {
+        "title": "Añadir dispositivo",
+        "data": {
+          "where": "WHERE",
+          "domain": "Tipo de entidad",
+          "name": "Nombre"
+        }
+      },
+      "add_discovered_select": {
+        "title": "Seleccionar un dispositivo detectado",
+        "description": "Elige un dispositivo detectado mediante eventos de OpenWebNet que aún esté pendiente de configuración.",
+        "data": {
+          "discovered": "Dispositivo detectado"
+        }
+      },
+      "add_discovered": {
+        "title": "Añadir un dispositivo detectado",
+        "description": "Origen de la detección: WHERE {where}, WHO {who}.",
+        "data": {
+          "where": "WHERE",
+          "domain": "Tipo de entidad",
+          "name": "Nombre"
+        }
+      },
+      "edit_select": {
+        "title": "Seleccionar un dispositivo para editar",
+        "data": {
+          "where": "Dispositivo"
+        }
+      },
+      "edit": {
+        "title": "Editar dispositivo",
+        "data": {
+          "where": "WHERE",
+          "domain": "Tipo de entidad",
+          "name": "Nombre"
+        }
+      },
+      "delete": {
+        "title": "Eliminar dispositivo",
+        "data": {
+          "where": "Dispositivo"
+        }
+      },
+      "import_json": {
+        "title": "Importar JSON",
+        "description": "Restaura una copia de seguridad JSON completa. Se comprobarán las nuevas direcciones en la puerta de enlace antes de guardar.",
+        "data": {
+          "json_payload": "Contenido JSON"
+        }
+      },
+      "save": {
+        "title": "Verificar los dispositivos antes de guardar",
+        "description": "Estos dispositivos no han superado la verificación en la puerta de enlace: {failures}. No se ha guardado ningún cambio. Puedes volver a intentarlo."
+      }
+    },
+    "error": {
+      "no_devices": "No hay dispositivos configurados",
+      "where_required": "El campo WHERE es obligatorio",
+      "duplicate_where": "La dirección WHERE ya existe",
+      "unsupported_domain": "Tipo de entidad no admitido",
+      "invalid_log_filter": "El filtro de diagnóstico no admite esta dirección.",
+      "device_not_found": "No se ha encontrado el dispositivo",
+      "no_discovered": "No hay dispositivos detectados en memoria",
+      "path_required": "La ruta es obligatoria",
+      "restore_required": "Lista no disponible. Pega una copia de seguridad JSON completa que contenga datos. Comprueba los dispositivos antes de guardar. Cierra y vuelve a abrir las opciones para intentar cargar la lista de nuevo.",
+      "json_required": "El contenido JSON es obligatorio",
+      "invalid_json": "JSON no válido",
+      "invalid_devices_payload": "Comprueba la lista, que las direcciones sean únicas y que los tipos sean light o switch",
+      "reimport_failed": "Error al importar el archivo",
+      "export_failed": "Error al exportar el archivo",
+      "verification_failed": "Algunos dispositivos no han devuelto un estado válido."
+    },
+    "abort": {
+      "setup_pending": "Completa la conexión a la puerta de enlace en el panel MyHome.",
+      "runtime_unavailable": "Inicia la configuración antes de activar el registro.",
+      "reload_failed": "Dispositivos guardados. Error al volver a cargar. Consulta los registros de Home Assistant.",
+      "devices_changed": "Otra sesión ha actualizado la lista. Vuelve a abrir las opciones antes de editar los dispositivos.",
+      "save_failed": "Error al guardar las opciones",
+      "use_panel": "Para importar o exportar una configuración, abre la sección Dispositivos del panel MyHome."
+    }
+  }
+}

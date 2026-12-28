@@ -49,7 +49,7 @@
         "title": "Aggiungi dispositivo",
         "data": {
           "where": "WHERE",
-          "domain": "Tipo entita",
+          "domain": "Tipo di entità",
           "name": "Nome"
         }
       },
@@ -65,7 +65,7 @@
         "description": "Origine scoperta: WHERE {where}, WHO {who}.",
         "data": {
           "where": "WHERE",
-          "domain": "Tipo entita",
+          "domain": "Tipo di entità",
           "name": "Nome"
         }
       },
@@ -79,7 +79,7 @@
         "title": "Modifica dispositivo",
         "data": {
           "where": "WHERE",
-          "domain": "Tipo entita",
+          "domain": "Tipo di entità",
           "name": "Nome"
         }
       },
@@ -104,8 +104,8 @@
     "error": {
       "no_devices": "Nessun dispositivo configurato",
       "where_required": "WHERE obbligatorio",
-      "duplicate_where": "WHERE gia presente",
-      "unsupported_domain": "Tipo entita non supportato",
+      "duplicate_where": "WHERE già presente",
+      "unsupported_domain": "Tipo di entità non supportato",
       "invalid_log_filter": "Indirizzo non supportato per il filtro diagnostico.",
       "device_not_found": "Dispositivo non trovato",
       "no_discovered": "Nessun dispositivo scoperto in memoria",
@@ -114,8 +114,8 @@
       "json_required": "Contenuto JSON obbligatorio",
       "invalid_json": "JSON non valido",
       "invalid_devices_payload": "Controlla la lista, gli indirizzi univoci e i tipi light o switch",
-      "reimport_failed": "Import da file non riuscito",
-      "export_failed": "Export file non riuscito",
+      "reimport_failed": "Importazione da file non riuscito",
+      "export_failed": "Esportazione su file non riuscito",
       "verification_failed": "Alcuni dispositivi non hanno restituito uno stato valido."
     },
     "abort": {

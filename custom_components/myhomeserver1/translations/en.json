@@ -1,0 +1,130 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Enable MyHome",
+        "description": "After confirming, open MyHome from the sidebar. The gateway search will start automatically."
+      },
+      "reconfigure": {
+        "title": "MyHomeServer1 connection",
+        "description": "Leave the password blank to keep the current one. We’ll check the connection before saving. The export folder is relative to /config/myhome_exports and does not affect configured devices.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "password": "Password",
+          "export_folder": "Export folder"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Unable to connect",
+      "auth_failed": "OpenWebNet authentication failed.",
+      "invalid_host": "Enter a valid hostname or IPv4 address.",
+      "invalid_port": "The port must be between 1 and 65535.",
+      "invalid_export_folder": "Use a relative folder path with letters, numbers, hyphens and underscores."
+    },
+    "abort": {
+      "reconfigure_successful": "Connection verified and configuration updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MHS1 devices",
+        "description": "Configured: {configured_count} | Discovered in memory: {discovered_count} | Unsaved changes: {pending_changes}\n\nConfigured devices:\n{devices_preview}\n\nDiscovered devices:\n{discovered_preview}\n\nStatus: {status}",
+        "data": {
+          "action": "Action"
+        }
+      },
+      "diagnostics": {
+        "title": "Diagnostics and temporary logging",
+        "description": "Current level: {level}. Minutes remaining: {remaining}. Select Normal (Normale) to stop. Changes take effect immediately. Protocol (Protocollo) includes OpenWebNet application messages.",
+        "data": {
+          "level": "Log level",
+          "minutes": "Duration",
+          "where": "Device"
+        }
+      },
+      "add": {
+        "title": "Add device",
+        "data": {
+          "where": "WHERE",
+          "domain": "Entity type",
+          "name": "Name"
+        }
+      },
+      "add_discovered_select": {
+        "title": "Select a discovered device",
+        "description": "Choose a device detected through OpenWebNet events that has yet to be configured.",
+        "data": {
+          "discovered": "Discovered device"
+        }
+      },
+      "add_discovered": {
+        "title": "Add a discovered device",
+        "description": "Discovery source: WHERE {where}, WHO {who}.",
+        "data": {
+          "where": "WHERE",
+          "domain": "Entity type",
+          "name": "Name"
+        }
+      },
+      "edit_select": {
+        "title": "Select a device to edit",
+        "data": {
+          "where": "Device"
+        }
+      },
+      "edit": {
+        "title": "Edit device",
+        "data": {
+          "where": "WHERE",
+          "domain": "Entity type",
+          "name": "Name"
+        }
+      },
+      "delete": {
+        "title": "Delete device",
+        "data": {
+          "where": "Device"
+        }
+      },
+      "import_json": {
+        "title": "Import JSON",
+        "description": "Restore a full JSON backup. New addresses will be checked against the gateway before saving.",
+        "data": {
+          "json_payload": "JSON content"
+        }
+      },
+      "save": {
+        "title": "Verify devices before saving",
+        "description": "These devices failed verification on the gateway: {failures}. No changes were saved. You can try again."
+      }
+    },
+    "error": {
+      "no_devices": "No devices configured",
+      "where_required": "WHERE is required",
+      "duplicate_where": "WHERE already exists",
+      "unsupported_domain": "Unsupported entity type",
+      "invalid_log_filter": "Unsupported address for the diagnostic filter.",
+      "device_not_found": "Device not found",
+      "no_discovered": "No discovered devices in memory",
+      "path_required": "Path is required",
+      "restore_required": "Device list unavailable. Paste a complete, non-empty JSON backup. Check the devices before saving. Close and reopen the options to retry loading the list.",
+      "json_required": "JSON content is required",
+      "invalid_json": "Invalid JSON",
+      "invalid_devices_payload": "Check the list, ensure addresses are unique and use light or switch as the type",
+      "reimport_failed": "File import failed",
+      "export_failed": "File export failed",
+      "verification_failed": "Some devices did not return a valid state."
+    },
+    "abort": {
+      "setup_pending": "Finish connecting to the gateway in the MyHome panel.",
+      "runtime_unavailable": "Start setup before enabling logging.",
+      "reload_failed": "Devices saved. Reload failed. Check the Home Assistant logs.",
+      "devices_changed": "Another session updated the list. Reopen the options before editing devices.",
+      "save_failed": "Failed to save options",
+      "use_panel": "To import or export a configuration, open the Devices section of the MyHome panel."
+    }
+  }
+}
