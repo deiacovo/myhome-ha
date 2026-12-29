@@ -597,7 +597,18 @@ class MyHomeServer1Panel extends HTMLElement {
     }
   }
 
-  connectedCallback() { this.startDiagnosticsLive(); this.startDiscoveryLive(); }
+  connectedCallback() {
+    // HA can assign properties before the asynchronous module defines this element.
+    // Replay them through the setters so own properties never shadow future updates.
+    for (const key of ["panel", "narrow", "hass"]) {
+      if (!Object.hasOwn(this, key)) continue;
+      const value = this[key];
+      delete this[key];
+      this[key] = value;
+    }
+    this.startDiagnosticsLive();
+    this.startDiscoveryLive();
+  }
 
   disconnectedCallback() { this.stopDiscoveryLive(); this.stopDiagnosticsLive(); this.closeMonitor(); }
 
