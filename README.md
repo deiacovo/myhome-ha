@@ -16,6 +16,12 @@ L’integrazione, inclusa `mhs1lib`, è distribuita con [GNU GPL versione 3](LIC
 
 Integrazione personalizzata Home Assistant per un gateway BTicino MyHomeServer1 tramite OpenWebNet. La versione **0.11.2** è stata provata con Home Assistant **2026.12.3**.
 
+## Lingua del pannello
+
+MyHome segue la lingua del profilo Home Assistant di ciascun utente. Il pannello supporta italiano, inglese, francese, tedesco e spagnolo. Per le altre lingue usa l’inglese. Per cambiare lingua basta aggiornare il profilo, senza riavviare Home Assistant.
+
+I nomi dei dispositivi e delle aree rimangono quelli scelti dagli utenti. I telegrammi OpenWebNet e i dati dei file di esportazione mantengono il formato originale.
+
 ## Prima di iniziare
 
 Servono un'installazione Home Assistant accessibile, un gateway raggiungibile e le sue credenziali. È necessario poter copiare file nella cartella di configurazione di Home Assistant e riavviare il sistema. Creare un backup nativo di Home Assistant prima di installare o aggiornare; se si usa già MyHome, esportare anche la configurazione JSON dal pannello e conservarla fuori dalla cartella dell'integrazione.

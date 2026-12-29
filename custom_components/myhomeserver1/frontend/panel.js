@@ -6,6 +6,7 @@ class MyHomeServer1Panel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this.setLocale("en");
     this.view = "devices";
     this.data = null;
     this.error = "";
@@ -50,8 +51,85 @@ class MyHomeServer1Panel extends HTMLElement {
     this.entryGeneration = 0;
   }
 
+  setLocale(requested) {
+    let locale;
+    try {
+      [locale] = Intl.getCanonicalLocales(String(requested || "en").replaceAll("_", "-"));
+    } catch { locale = "en"; }
+    const language = locale.split("-")[0];
+    if (!["it", "en", "fr", "de", "es"].includes(language)) locale = "en";
+    if (this.locale === locale) return false;
+    this.locale = locale;
+    this.language = locale.split("-")[0];
+    this.numbers = new Intl.NumberFormat(locale);
+    this.plurals = new Intl.PluralRules(locale);
+    return true;
+  }
+
+  t(key, params = {}) {
+    const catalogs = globalThis.myhomeTranslations || {};
+    const local = catalogs[this.language];
+    const template = (Object.hasOwn(local || {}, key) && local[key]) ||
+      (Object.hasOwn(catalogs.en || {}, key) && catalogs.en[key]) || key;
+    return template.replace(/\{(\w+)\}/g, (match, name) => {
+      if (!Object.hasOwn(params, name)) return match;
+      const value = params[name];
+      return typeof value === "number" ? this.numbers.format(value) : String(value ?? "");
+    });
+  }
+
+  plural(one, other, count, params = {}) {
+    return this.t(this.plurals.select(count) === "one" ? one : other, { ...params, count });
+  }
+
+  backend(text) {
+    if (!text) return "";
+    if (typeof text !== "string") return String(text);
+    const match = /^(WHERE [^\s]+ - )(.+)$/.exec(text);
+    if (match) return match[1] + this.backend(match[2]);
+    const prefix = "Richiesta non inviata.";
+    if (text.startsWith(prefix + " ")) return this.t(prefix) + " " + this.t(text.slice(prefix.length + 1));
+    return this.t(text);
+  }
+
+  // Localize messages on display so existing notices also follow profile changes.
+  display(message) {
+    return typeof message === "function" ? message() : this.backend(message);
+  }
+
+  renderLanguageChange() {
+    const root = this.shadowRoot;
+    const active = root.activeElement;
+    const range = active?.selectionStart != null ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    // Keep unsaved values in memory only, including the gateway password.
+    const fields = "form input, form select";
+    const values = [...root.querySelectorAll(fields)].map(field => field.value);
+    const advanced = root.querySelector("#edit-form details")?.open;
+    const discoveryWarning = root.querySelector(".discovery-error")?.hidden;
+    const scroll = [...root.querySelectorAll("dialog, .bulk-review, #monitor-events, nav")].map(el => [el.scrollLeft, el.scrollTop]);
+    this.render();
+    root.querySelectorAll(fields).forEach((field, i) => { if (i < values.length) field.value = values[i]; });
+    if (advanced) root.querySelector("#edit-form details").open = true;
+    if (discoveryWarning === false) root.querySelector(".discovery-error").hidden = false;
+    if (active) {
+      const target = [...root.querySelectorAll("input, select, button, summary, [tabindex]")].find(el =>
+        el.tagName === active.tagName && el.id === active.id && el.name === active.name &&
+        el.closest("form")?.id === active.closest("form")?.id &&
+        el.closest("details")?.dataset.monitorSeq === active.closest("details")?.dataset.monitorSeq &&
+        JSON.stringify(el.dataset) === JSON.stringify(active.dataset));
+      target?.focus({ preventScroll: true });
+      if (range) target?.setSelectionRange(...range);
+    }
+    root.querySelectorAll("dialog, .bulk-review, #monitor-events, nav").forEach((el, i) => {
+      if (scroll[i]) [el.scrollLeft, el.scrollTop] = scroll[i];
+    });
+  }
+
   set hass(value) {
     this._hass = value;
+    if (this.setLocale(value?.language || value?.locale?.language) && (this.data || this.loading || this.error)) {
+      this.renderLanguageChange();
+    }
     if (value?.connected === false) this.stopDiscoveryLive();
     else this.startDiscoveryLive();
     if (value?.connected === false && this.monitor) this.closeMonitor();
@@ -140,16 +218,18 @@ class MyHomeServer1Panel extends HTMLElement {
       save_failed: "Salvataggio non riuscito. Controlla i log.",
       reload_failed: "Configurazione salvata, ricaricamento non riuscito. Controlla l'integrazione.",
     };
-    return known[code] || error?.message || "Operazione non riuscita.";
+    return Object.hasOwn(known, code) ? known[code] : error?.message || "Operazione non riuscita.";
   }
 
   state(device) {
+    const status = this.statusKey(device);
+    return status === "on" ? this.t("Acceso") : status === "off" ? this.t("Spento") : this.t("Non disponibile");
+  }
+
+  statusKey(device) {
     const current = device.entity_id && this._hass?.states?.[device.entity_id];
     const state = current?.state ?? device.state;
-    if (state === "unavailable" || state === "unknown" || state == null) return "Non disponibile";
-    if (state === "on") return "Acceso";
-    if (state === "off") return "Spento";
-    return state === "ON" ? "Acceso" : state === "OFF" ? "Spento" : "Non disponibile";
+    return state === "on" || state === "ON" ? "on" : state === "off" || state === "OFF" ? "off" : "unavailable";
   }
 
   updateStates() {
@@ -157,15 +237,15 @@ class MyHomeServer1Panel extends HTMLElement {
       const device = this.data.devices.find((item) => item.where === element.dataset.state);
       if (device) {
         element.textContent = this.state(device);
-        element.dataset.status = this.state(device);
+        element.dataset.status = this.statusKey(device);
       }
     }
-    const available = this.data.devices.filter((device) => this.state(device) !== "Non disponibile").length;
+    const available = this.data.devices.filter((device) => this.statusKey(device) !== "unavailable").length;
     const availableCount = this.shadowRoot.querySelector("#available-count");
     const unavailableCount = this.shadowRoot.querySelector("#unavailable-count");
     if (this.view === "devices" && this.availability) {
       const expected = this.data.devices.filter(device =>
-        (this.availability === "available") === (this.state(device) !== "Non disponibile")
+        (this.availability === "available") === (this.statusKey(device) !== "unavailable")
       ).map(device => device.where).join(",");
       if (this.filteredAddresses !== expected) {
         this.filteredAddresses = expected;
@@ -173,8 +253,8 @@ class MyHomeServer1Panel extends HTMLElement {
         return;
       }
     }
-    if (availableCount) availableCount.textContent = available;
-    if (unavailableCount) unavailableCount.textContent = this.data.devices.length - available;
+    if (availableCount) availableCount.textContent = this.numbers.format(available);
+    if (unavailableCount) unavailableCount.textContent = this.numbers.format(this.data.devices.length - available);
   }
 
   async save(devices) {
@@ -233,50 +313,54 @@ class MyHomeServer1Panel extends HTMLElement {
   }
 
   areaOptions(selected = "") {
-    return '<option value="">Non assegnata</option>' +
+    return `<option value="">${escapeHtml(this.t("Non assegnata"))}</option>` +
       (this.data.areas || []).map((area) => `<option value="${escapeHtml(area.area_id)}" ${area.area_id === selected ? "selected" : ""}>${escapeHtml(area.name)}</option>`).join("");
   }
 
   visibleDevices() {
     return this.data.devices.filter((device) => {
-      const state = this.state(device);
-      const areaName = (this.data.areas || []).find((item) => item.area_id === device.area_id)?.name || "Non assegnata";
-      return (!this.query.trim() || `${device.name} ${device.where} ${areaName}`.toLocaleLowerCase("it").includes(this.query.trim().toLocaleLowerCase("it")))
+      const state = this.statusKey(device);
+      const areaName = (this.data.areas || []).find((item) => item.area_id === device.area_id)?.name || this.t("Non assegnata");
+      return (!this.query.trim() || `${device.name} ${device.where} ${areaName}`.toLocaleLowerCase(this.locale).includes(this.query.trim().toLocaleLowerCase(this.locale)))
         && (!this.type || device.domain === this.type)
-        && (!this.availability || (this.availability === "available") === (state !== "Non disponibile"))
+        && (!this.availability || (this.availability === "available") === (state !== "unavailable"))
         && (!this.area || device.area_id === this.area);
     });
   }
 
   devicesView() {
     const devices = this.visibleDevices();
-    devices.sort((a, b) => String(a[this.sort]).localeCompare(String(b[this.sort]), "it", { numeric: true }));
+    devices.sort((a, b) => String(a[this.sort]).localeCompare(String(b[this.sort]), this.locale, { numeric: true }));
     const groups = new Map();
     for (const device of devices) {
       const area = (this.data.areas || []).find((item) => item.area_id === device.area_id);
       const key = area?.area_id || "";
-      if (!groups.has(key)) groups.set(key, { name: area?.name || "Non assegnata", devices: [] });
+      if (!groups.has(key)) groups.set(key, { name: area?.name || this.t("Non assegnata"), devices: [] });
       groups.get(key).devices.push(device);
     }
-    const rows = [...groups.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "it")).map(([key, group]) => {
+    const rows = [...groups.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, this.locale)).map(([key, group]) => {
       const allSelected = group.devices.every(device => this.selection.has(device.where));
-      const items = group.devices.map((device) => `<div class="room-device ${this.selection.has(device.where) ? "selected-row" : ""}" role="button" tabindex="0" aria-pressed="${this.selection.has(device.where)}" aria-label="Seleziona ${escapeHtml(device.name)}, ${escapeHtml(group.name)}" data-select-device="${escapeHtml(device.where)}"><div class="room-device-main"><ha-icon icon="mdi:${device.domain === "light" ? "lightbulb" : "power-socket-eu"}" aria-hidden="true"></ha-icon><div><strong>${escapeHtml(device.name)}</strong><small>${device.domain === "light" ? "Luce" : "Interruttore"}</small></div></div><span>Indirizzo ${escapeHtml(device.where)}</span><span class="pill" data-status="${escapeHtml(this.state(device))}" data-state="${escapeHtml(device.where)}">${escapeHtml(this.state(device))}</span><button data-edit="${escapeHtml(device.where)}" aria-label="Modifica ${escapeHtml(device.name)}, ${escapeHtml(group.name)}">Modifica</button></div>`).join("");
-      return `<section aria-label="${escapeHtml(group.name)}"><div class="room-head ${allSelected ? "room-selected" : ""}" role="button" tabindex="0" aria-pressed="${allSelected}" aria-label="Seleziona dispositivi visibili in ${escapeHtml(group.name)}" data-select-room="${escapeHtml(key)}"><ha-icon icon="mdi:home-outline" aria-hidden="true"></ha-icon><strong>${escapeHtml(group.name)}</strong><span>· ${group.devices.length} ${group.devices.length === 1 ? "dispositivo" : "dispositivi"}</span><span class="selection-label"><span>${allSelected ? "Deseleziona stanza" : "Seleziona stanza"}</span></span></div>${items}</section>`;
+      const items = group.devices.map((device) => `<div class="room-device ${this.selection.has(device.where) ? "selected-row" : ""}" role="button" tabindex="0" aria-pressed="${this.selection.has(device.where)}" aria-label="${escapeHtml(this.t("Seleziona {name}, {area}", { name: device.name, area: group.name }))}" data-select-device="${escapeHtml(device.where)}"><div class="room-device-main"><ha-icon icon="mdi:${device.domain === "light" ? "lightbulb" : "power-socket-eu"}" aria-hidden="true"></ha-icon><div><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml(device.domain === "light" ? this.t("Luce") : this.t("Interruttore"))}</small></div></div><span>${escapeHtml(this.t("Indirizzo {where}", { where: String(device.where) }))}</span><span class="pill" data-status="${this.statusKey(device)}" data-state="${escapeHtml(device.where)}">${escapeHtml(this.state(device))}</span><button data-edit="${escapeHtml(device.where)}" aria-label="${escapeHtml(this.t("Modifica {name}, {area}", { name: device.name, area: group.name }))}">${escapeHtml(this.t("Modifica"))}</button></div>`).join("");
+      return `<section aria-label="${escapeHtml(group.name)}"><div class="room-head ${allSelected ? "room-selected" : ""}" role="button" tabindex="0" aria-pressed="${allSelected}" aria-label="${escapeHtml(this.t("Seleziona dispositivi visibili in {area}", { area: group.name }))}" data-select-room="${escapeHtml(key)}"><ha-icon icon="mdi:home-outline" aria-hidden="true"></ha-icon><strong>${escapeHtml(group.name)}</strong><span>· ${escapeHtml(this.plural("{count} dispositivo", "{count} dispositivi", group.devices.length))}</span><span class="selection-label" data-select="${escapeHtml(this.t("Seleziona stanza"))}" data-deselect="${escapeHtml(this.t("Deseleziona stanza"))}"><span>${escapeHtml(allSelected ? this.t("Deseleziona stanza") : this.t("Seleziona stanza"))}</span></span></div>${items}</section>`;
     }).join("");
-    return `<div class="stats"><article><button class="stat-button" data-availability-filter="" aria-pressed="${this.availability === ""}"><strong>${this.data.devices.length}</strong><span>Dispositivi</span></button></article><article><button class="stat-button" data-availability-filter="available" aria-pressed="${this.availability === "available"}"><strong id="available-count">${this.data.devices.filter((d) => this.state(d) !== "Non disponibile").length}</strong><span>Disponibili</span></button></article><article><button class="stat-button" data-availability-filter="unavailable" aria-pressed="${this.availability === "unavailable"}"><strong id="unavailable-count">${this.data.devices.filter((d) => this.state(d) === "Non disponibile").length}</strong><span>Non disponibili</span></button></article></div>
-      <section class="panel devices-panel"><div class="panel-head"><div><h2>Dispositivi</h2><p>Consulta e organizza i dispositivi configurati, stanza per stanza.</p></div><div class="actions"><details class="transfer"><summary>Importa / esporta</summary><div class="transfer-menu"><button data-action="download">Scarica JSON</button><button data-action="export">Esporta sul Raspberry</button><button data-action="import">Importa JSON</button><button data-action="import-raspberry">Importa dal Raspberry</button><input id="import-file" type="file" accept=".json,application/json" hidden></div></details><button class="primary" data-action="add">Aggiungi dispositivo</button></div></div>
-      <div class="filters"><label><span class="sr">Cerca dispositivo</span><input id="search" type="search" placeholder="Cerca nome, indirizzo o area" value="${escapeHtml(this.query)}"></label>
-      <label><span class="sr">Tipo</span><select id="type"><option value="">Tutti i tipi</option><option value="light" ${this.type === "light" ? "selected" : ""}>Luci</option><option value="switch" ${this.type === "switch" ? "selected" : ""}>Interruttori</option></select></label>
-      <label><span class="sr">Disponibilità</span><select id="availability"><option value="">Tutti gli stati</option><option value="available" ${this.availability === "available" ? "selected" : ""}>Disponibili</option><option value="unavailable" ${this.availability === "unavailable" ? "selected" : ""}>Non disponibili</option></select></label>
-      <label><span class="sr">Ordina</span><select id="sort"><option value="name" ${this.sort === "name" ? "selected" : ""}>Ordina per nome</option><option value="where" ${this.sort === "where" ? "selected" : ""}>Ordina per indirizzo</option><option value="domain" ${this.sort === "domain" ? "selected" : ""}>Ordina per tipo</option></select></label><label><span class="sr">Area</span><select id="area"><option value="">Tutte le aree</option>${(this.data.areas || []).map((item) => `<option value="${escapeHtml(item.area_id)}" ${this.area === item.area_id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></label></div>
-      <div class="room-list">${rows || '<div class="empty"><strong>Nessun dispositivo trovato</strong><p>Prova a cambiare ricerca o filtri.</p><button type="button" data-action="clear-filters">Cancella filtri</button></div>'}</div><p class="caption" role="status" aria-live="polite">${devices.length} di ${this.data.devices.length} dispositivi</p></section>${this.selectionBar(devices)}${this.bulkUndo ? `<div class="bulk-undo" role="status">Assegnazione completata. <button data-action="undo-bulk" ${this.busy ? "disabled" : ""}>Ripristina</button></div>` : ""}`;
+    return `<div class="stats"><article><button class="stat-button" data-availability-filter="" aria-pressed="${this.availability === ""}"><strong>${this.numbers.format(this.data.devices.length)}</strong><span>${escapeHtml(this.t("Dispositivi"))}</span></button></article><article><button class="stat-button" data-availability-filter="available" aria-pressed="${this.availability === "available"}"><strong id="available-count">${this.numbers.format(this.data.devices.filter((d) => this.statusKey(d) !== "unavailable").length)}</strong><span>${escapeHtml(this.t("Disponibili"))}</span></button></article><article><button class="stat-button" data-availability-filter="unavailable" aria-pressed="${this.availability === "unavailable"}"><strong id="unavailable-count">${this.numbers.format(this.data.devices.filter((d) => this.statusKey(d) === "unavailable").length)}</strong><span>${escapeHtml(this.t("Non disponibili"))}</span></button></article></div>
+      <section class="panel devices-panel"><div class="panel-head"><div><h2>${escapeHtml(this.t("Dispositivi"))}</h2><p>${escapeHtml(this.t("Consulta e organizza i dispositivi configurati, stanza per stanza."))}</p></div><div class="actions"><details class="transfer"><summary>${escapeHtml(this.t("Importa / esporta"))}</summary><div class="transfer-menu"><button data-action="download">${escapeHtml(this.t("Scarica JSON"))}</button><button data-action="export">${escapeHtml(this.t("Esporta sul Raspberry"))}</button><button data-action="import">${escapeHtml(this.t("Importa JSON"))}</button><button data-action="import-raspberry">${escapeHtml(this.t("Importa dal Raspberry"))}</button><input id="import-file" type="file" accept=".json,application/json" hidden></div></details><button class="primary" data-action="add">${escapeHtml(this.t("Aggiungi dispositivo"))}</button></div></div>
+      <div class="filters"><label><span class="sr">${escapeHtml(this.t("Cerca dispositivo"))}</span><input id="search" type="search" placeholder="${escapeHtml(this.t("Cerca nome, indirizzo o area"))}" value="${escapeHtml(this.query)}"></label>
+      <label><span class="sr">${escapeHtml(this.t("Tipo"))}</span><select id="type"><option value="">${escapeHtml(this.t("Tutti i tipi"))}</option><option value="light" ${this.type === "light" ? "selected" : ""}>${escapeHtml(this.t("Luci"))}</option><option value="switch" ${this.type === "switch" ? "selected" : ""}>${escapeHtml(this.t("Interruttori"))}</option></select></label>
+      <label><span class="sr">${escapeHtml(this.t("Disponibilità"))}</span><select id="availability"><option value="">${escapeHtml(this.t("Tutti gli stati"))}</option><option value="available" ${this.availability === "available" ? "selected" : ""}>${escapeHtml(this.t("Disponibili"))}</option><option value="unavailable" ${this.availability === "unavailable" ? "selected" : ""}>${escapeHtml(this.t("Non disponibili"))}</option></select></label>
+      <label><span class="sr">${escapeHtml(this.t("Ordina"))}</span><select id="sort"><option value="name" ${this.sort === "name" ? "selected" : ""}>${escapeHtml(this.t("Ordina per nome"))}</option><option value="where" ${this.sort === "where" ? "selected" : ""}>${escapeHtml(this.t("Ordina per indirizzo"))}</option><option value="domain" ${this.sort === "domain" ? "selected" : ""}>${escapeHtml(this.t("Ordina per tipo"))}</option></select></label><label><span class="sr">${escapeHtml(this.t("Area"))}</span><select id="area"><option value="">${escapeHtml(this.t("Tutte le aree"))}</option>${(this.data.areas || []).map((item) => `<option value="${escapeHtml(item.area_id)}" ${this.area === item.area_id ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}</select></label></div>
+      <div class="room-list">${rows || `<div class="empty"><strong>${escapeHtml(this.t("Nessun dispositivo trovato"))}</strong><p>${escapeHtml(this.t("Prova a cambiare ricerca o filtri."))}</p><button type="button" data-action="clear-filters">${escapeHtml(this.t("Cancella filtri"))}</button></div>`}</div><p class="caption" role="status" aria-live="polite">${escapeHtml(this.plural("{visible} di {count} dispositivo", "{visible} di {count} dispositivi", this.data.devices.length, { visible: devices.length }))}</p></section>${this.selectionBar(devices)}${this.bulkUndo ? `<div class="bulk-undo" role="status">${escapeHtml(this.t("Assegnazione completata."))} <button data-action="undo-bulk" ${this.busy ? "disabled" : ""}>${escapeHtml(this.t("Ripristina"))}</button></div>` : ""}`;
+  }
+
+  selectedLabel(count) {
+    return this.plural("{count} dispositivo selezionato", "{count} dispositivi selezionati", count);
   }
 
   selectionBar(devices) {
     const visible = new Set(devices.map(device => device.where));
     const count = this.selection.size;
     const outside = [...this.selection].filter(where => !visible.has(where)).length;
-    return `<div class="selection-bar" role="region" aria-label="Selezione dispositivi" ${count ? "" : "hidden"}><div aria-live="polite" aria-atomic="true"><strong data-selection-count>${count} ${count === 1 ? "dispositivo selezionato" : "dispositivi selezionati"}</strong><small data-selection-outside>${outside} fuori dai risultati</small></div><button data-action="clear-selection">Deseleziona tutti</button><button class="primary" data-action="assign-room">Assegna stanza</button></div>`;
+    return `<div class="selection-bar" role="region" aria-label="${escapeHtml(this.t("Selezione dispositivi"))}" ${count ? "" : "hidden"}><div aria-live="polite" aria-atomic="true"><strong data-selection-count>${escapeHtml(this.selectedLabel(count))}</strong><small data-selection-outside>${escapeHtml(this.t("{count} fuori dai risultati", { count: outside }))}</small></div><button data-action="clear-selection">${escapeHtml(this.t("Deseleziona tutti"))}</button><button class="primary" data-action="assign-room">${escapeHtml(this.t("Assegna stanza"))}</button></div>`;
   }
 
   updateDeviceSelection() {
@@ -294,21 +378,21 @@ class MyHomeServer1Panel extends HTMLElement {
       const selected = rows.length > 0 && rows.every(row => this.selection.has(row.dataset.selectDevice));
       room.classList.toggle("room-selected", selected);
       room.setAttribute("aria-pressed", String(selected));
-      room.querySelector(".selection-label span").textContent = selected ? "Deseleziona stanza" : "Seleziona stanza";
+      room.querySelector(".selection-label span").textContent = selected ? this.t("Deseleziona stanza") : this.t("Seleziona stanza");
     });
     const bar = root.querySelector(".selection-bar");
     if (!bar) return;
     const count = this.selection.size;
     const outside = [...this.selection].filter(where => !visible.has(where)).length;
-    bar.querySelector("[data-selection-count]").textContent = `${count} ${count === 1 ? "dispositivo selezionato" : "dispositivi selezionati"}`;
-    bar.querySelector("[data-selection-outside]").textContent = `${outside} fuori dai risultati`;
+    bar.querySelector("[data-selection-count]").textContent = this.selectedLabel(count);
+    bar.querySelector("[data-selection-outside]").textContent = this.t("{count} fuori dai risultati", { count: outside });
     bar.hidden = count === 0;
   }
 
   bulkEditor() {
     if (!this.bulkDraft) return "";
     const selected = this.data.devices.filter(device => this.selection.has(device.where));
-    return `<dialog aria-labelledby="bulk-title"><form id="bulk-form"><h2 id="bulk-title">Assegna a una stanza</h2><p>Controlla la selezione e scegli la stanza di destinazione.</p><h3>${selected.length} dispositivi selezionati</h3><div class="bulk-review" data-bulk-review>${selected.map(device => `<div><span><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml((this.data.areas || []).find(area => area.area_id === device.area_id)?.name || "Non assegnata")} · ${escapeHtml(device.where)}</small></span><button type="button" data-remove-selected="${escapeHtml(device.where)}" aria-label="Rimuovi ${escapeHtml(device.name)}">Rimuovi</button></div>`).join("")}</div><label>Stanza di destinazione<select id="bulk-area" required><option value="">Seleziona una stanza</option>${(this.data.areas || []).map(area => `<option value="${escapeHtml(area.area_id)}" ${this.bulkDraft.area === area.area_id ? "selected" : ""}>${escapeHtml(area.name)}</option>`).join("")}</select></label><p>I dispositivi già nella stanza scelta resteranno nella stessa posizione.</p><p class="error" role="alert">${escapeHtml(this.bulkDraft.error || "")}</p><div class="actions"><button type="button" data-action="cancel-bulk" ${this.busy ? "disabled" : ""}>Annulla</button><button class="primary" type="submit" ${this.busy || !selected.length ? "disabled" : ""}>Conferma assegnazione</button></div></form></dialog>`;
+    return `<dialog aria-labelledby="bulk-title"><form id="bulk-form"><h2 id="bulk-title">${escapeHtml(this.t("Assegna a una stanza"))}</h2><p>${escapeHtml(this.t("Controlla la selezione e scegli la stanza di destinazione."))}</p><h3>${escapeHtml(this.selectedLabel(selected.length))}</h3><div class="bulk-review" data-bulk-review>${selected.map(device => `<div><span><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml((this.data.areas || []).find(area => area.area_id === device.area_id)?.name || this.t("Non assegnata"))} · ${escapeHtml(device.where)}</small></span><button type="button" data-remove-selected="${escapeHtml(device.where)}" aria-label="${escapeHtml(this.t("Rimuovi {name}", { name: device.name }))}">${escapeHtml(this.t("Rimuovi"))}</button></div>`).join("")}</div><label>${escapeHtml(this.t("Stanza di destinazione"))}<select id="bulk-area" required><option value="">${escapeHtml(this.t("Seleziona una stanza"))}</option>${(this.data.areas || []).map(area => `<option value="${escapeHtml(area.area_id)}" ${this.bulkDraft.area === area.area_id ? "selected" : ""}>${escapeHtml(area.name)}</option>`).join("")}</select></label><p>${escapeHtml(this.t("I dispositivi già nella stanza scelta resteranno nella stessa posizione."))}</p><p class="error" role="alert">${escapeHtml(this.display(this.bulkDraft.error || ""))}</p><div class="actions"><button type="button" data-action="cancel-bulk" ${this.busy ? "disabled" : ""}>${escapeHtml(this.t("Annulla"))}</button><button class="primary" type="submit" ${this.busy || !selected.length ? "disabled" : ""}>${escapeHtml(this.t("Conferma assegnazione"))}</button></div></form></dialog>`;
   }
 
   async saveBulk(undo = false) {
@@ -388,32 +472,32 @@ class MyHomeServer1Panel extends HTMLElement {
     const discovered = (this.data.discovered || []).filter(item => Boolean(item.ignored) === this.showIgnored);
     const rows = discovered.map(item => {
       const timestamp = Number(item.last_seen_ts);
-      const date = timestamp && Number.isFinite(timestamp) ? new Date(timestamp * 1000).toLocaleString("it-IT") : "Non disponibile";
-      const state = item.last_state === "ON" ? "Acceso" : item.last_state === "OFF" ? "Spento" : "Non disponibile";
+      const date = timestamp && Number.isFinite(timestamp) ? new Date(timestamp * 1000).toLocaleString(this.locale) : this.t("Non disponibile");
+      const state = item.last_state === "ON" ? this.t("Acceso") : item.last_state === "OFF" ? this.t("Spento") : this.t("Non disponibile");
       const who = escapeHtml(item.who);
       const where = escapeHtml(item.where);
       const actions = item.ignored
-        ? `<button data-ignore-where="${where}" data-ignore-who="${who}" data-ignore-value="false" aria-label="Ripristina indirizzo ${where}" ${readOnly || this.busy || this.loading ? "disabled" : ""}>Ripristina</button>`
-        : `<button data-add-discovered="${where}" ${this.busy || this.loading ? "disabled" : ""}>Aggiungi</button><button data-ignore-where="${where}" data-ignore-who="${who}" data-ignore-value="true" aria-label="Ignora indirizzo ${where}" ${readOnly || this.busy || this.loading ? "disabled" : ""}>Ignora</button>`;
-      return `<div class="discovered"><div>${item.ignored ? "" : `<label><input type="checkbox" data-discovery-select="${where}" ${this.discoverySelection.has(item.where) ? "checked" : ""} ${this.busy || this.loading ? "disabled" : ""}> Seleziona</label> `}<strong>Indirizzo ${where}</strong>${item.ignored ? " · Ignorato" : ""}<p>WHO ${who} · ultimo stato osservato ${escapeHtml(state)} · rilevamenti ${escapeHtml(item.count)} · origine ${item.source === "scan" ? "ricerca" : "evento bus"}<br>Ultimo rilevamento ${escapeHtml(date)}</p></div><div class="actions">${actions}</div></div>`;
+        ? `<button data-ignore-where="${where}" data-ignore-who="${who}" data-ignore-value="false" aria-label="${escapeHtml(this.t("Ripristina indirizzo {where}", { where: String(item.where) }))}" ${readOnly || this.busy || this.loading ? "disabled" : ""}>${escapeHtml(this.t("Ripristina"))}</button>`
+        : `<button data-add-discovered="${where}" ${this.busy || this.loading ? "disabled" : ""}>${escapeHtml(this.t("Aggiungi"))}</button><button data-ignore-where="${where}" data-ignore-who="${who}" data-ignore-value="true" aria-label="${escapeHtml(this.t("Ignora indirizzo {where}", { where: String(item.where) }))}" ${readOnly || this.busy || this.loading ? "disabled" : ""}>${escapeHtml(this.t("Ignora"))}</button>`;
+      return `<div class="discovered"><div>${item.ignored ? "" : `<label><input type="checkbox" data-discovery-select="${where}" ${this.discoverySelection.has(item.where) ? "checked" : ""} ${this.busy || this.loading ? "disabled" : ""}> ${escapeHtml(this.t("Seleziona"))}</label> `}<strong>${escapeHtml(this.t("Indirizzo {where}", { where: String(item.where) }))}</strong>${item.ignored ? " · " + escapeHtml(this.t("Ignorato")) : ""}<p>${escapeHtml(this.t("WHO {who} · ultimo stato osservato {state} · rilevamenti {count} · origine {source}", { who: String(item.who), state, count: item.count, source: item.source === "scan" ? this.t("ricerca") : this.t("evento bus") }))}<br>${escapeHtml(this.t("Ultimo rilevamento {date}", { date }))}</p></div><div class="actions">${actions}</div></div>`;
     }).join("");
-    return `<section class="panel discovery-panel"><div class="panel-head"><h2>Dispositivi scoperti</h2><div class="actions"><button class="primary" data-action="scan" ${this.busy || this.loading || !this.data.connected ? "disabled" : ""}>Cerca dispositivi</button>${this.scanning ? `<button data-action="scan-cancel" ${this.scanCancelling ? "disabled" : ""}>Annulla ricerca</button>` : ""}</div></div><p>Gli indirizzi compaiono quando il gateway riceve eventi. La ricerca richiede lo stato dei dispositivi senza azionarli.</p><p class=discovery-error role=status hidden>Aggiornamento non riuscito. Riprovo tra poco.</p>
-      ${readOnly ? '<p role="alert">Archivio degli scoperti non disponibile. I rilevamenti temporanei possono andare persi al riavvio.</p>' : '<p>I rilevamenti restano disponibili dopo il riavvio.</p>'}
-      ${this.data.connected ? "" : '<p>Gateway non connesso. Mostro gli ultimi rilevamenti.</p>'}
-      <label class="discovery-filter"><input id="show-ignored" type="checkbox" ${this.showIgnored ? "checked" : ""} ${this.busy || this.loading ? "disabled" : ""}> Mostra ignorati</label>
-      ${this.scanning ? '<p role="status" aria-live="polite">Ricerca in corso…</p><progress aria-label="Ricerca dispositivi in corso"></progress>' : this.busy ? '<p role="status">Salvataggio…</p>' : ""}
-      ${!this.showIgnored && discovered.length ? `<button data-action="configure-selected" ${this.busy || this.loading || !this.discoverySelection.size ? "disabled" : ""}>Configura selezionati (${this.discoverySelection.size})</button>` : ""}
-      ${rows || `<p class="empty">${this.showIgnored ? "Nessun dispositivo ignorato." : "Nessun nuovo dispositivo rilevato."}</p>`}</section>`;
+    return `<section class="panel discovery-panel"><div class="panel-head"><h2>${escapeHtml(this.t("Dispositivi scoperti"))}</h2><div class="actions"><button class="primary" data-action="scan" ${this.busy || this.loading || !this.data.connected ? "disabled" : ""}>${escapeHtml(this.t("Cerca dispositivi"))}</button>${this.scanning ? `<button data-action="scan-cancel" ${this.scanCancelling ? "disabled" : ""}>${escapeHtml(this.t("Annulla ricerca"))}</button>` : ""}</div></div><p>${escapeHtml(this.t("Gli indirizzi compaiono quando il gateway riceve eventi. La ricerca richiede lo stato dei dispositivi senza azionarli."))}</p><p class=discovery-error role=status hidden>${escapeHtml(this.t("Aggiornamento non riuscito. Riprovo tra poco."))}</p>
+      ${readOnly ? `<p role="alert">${escapeHtml(this.t("Archivio degli scoperti non disponibile. I rilevamenti temporanei possono andare persi al riavvio."))}</p>` : `<p>${escapeHtml(this.t("I rilevamenti restano disponibili dopo il riavvio."))}</p>`}
+      ${this.data.connected ? "" : `<p>${escapeHtml(this.t("Gateway non connesso. Mostro gli ultimi rilevamenti."))}</p>`}
+      <label class="discovery-filter"><input id="show-ignored" type="checkbox" ${this.showIgnored ? "checked" : ""} ${this.busy || this.loading ? "disabled" : ""}> ${escapeHtml(this.t("Mostra ignorati"))}</label>
+      ${this.scanning ? `<p role="status" aria-live="polite">${escapeHtml(this.t("Ricerca in corso…"))}</p><progress aria-label="${escapeHtml(this.t("Ricerca dispositivi in corso"))}"></progress>` : this.busy ? `<p role="status">${escapeHtml(this.t("Salvataggio…"))}</p>` : ""}
+      ${!this.showIgnored && discovered.length ? `<button data-action="configure-selected" ${this.busy || this.loading || !this.discoverySelection.size ? "disabled" : ""}>${escapeHtml(this.t("Configura selezionati ({count})", { count: this.discoverySelection.size }))}</button>` : ""}
+      ${rows || `<p class="empty">${escapeHtml(this.showIgnored ? this.t("Nessun dispositivo ignorato.") : this.t("Nessun nuovo dispositivo rilevato."))}</p>`}</section>`;
   }
 
   discoveryEditor() {
     const draft = this.discoveryDraft;
     if (!draft) return "";
-    const rows = draft.devices.map((d, index) => `<fieldset ${this.busy || this.loading ? "disabled" : ""}><legend>Indirizzo ${escapeHtml(d.where)}</legend>
-      <label>Nome<input required maxlength="100" data-discovery-field="name" data-index="${index}" value="${escapeHtml(d.name)}"></label>
-      <label>Tipo<select required data-discovery-field="domain" data-index="${index}"><option value="">Seleziona tipo</option><option value="light" ${d.domain === "light" ? "selected" : ""}>Luce</option><option value="switch" ${d.domain === "switch" ? "selected" : ""}>Interruttore</option></select></label>
-      <label>Area<select data-discovery-field="area_id" data-index="${index}">${this.areaOptions(d.area_id)}</select></label></fieldset>`).join("");
-    return `<section class="panel discovery-editor"><h2>Configura dispositivi selezionati</h2><p>Scegli il tipo per ciascun indirizzo. La verifica richiede lo stato senza azionare i dispositivi.</p><form id="discovery-form"><p id="discovery-draft-notice" role="status" aria-live="polite"></p>${rows}<div class="actions"><button type="button" data-action="cancel-discovery-editor">Chiudi</button><button class="primary" ${this.busy || this.loading ? "disabled" : ""}>Verifica dispositivi</button></div></form></section>`;
+    const rows = draft.devices.map((d, index) => `<fieldset ${this.busy || this.loading ? "disabled" : ""}><legend>${escapeHtml(this.t("Indirizzo {where}", { where: String(d.where) }))}</legend>
+      <label>${escapeHtml(this.t("Nome"))}<input required maxlength="100" data-discovery-field="name" data-index="${index}" value="${escapeHtml(d.name)}"></label>
+      <label>${escapeHtml(this.t("Tipo"))}<select required data-discovery-field="domain" data-index="${index}"><option value="">${escapeHtml(this.t("Seleziona tipo"))}</option><option value="light" ${d.domain === "light" ? "selected" : ""}>${escapeHtml(this.t("Luce"))}</option><option value="switch" ${d.domain === "switch" ? "selected" : ""}>${escapeHtml(this.t("Interruttore"))}</option></select></label>
+      <label>${escapeHtml(this.t("Area"))}<select data-discovery-field="area_id" data-index="${index}">${this.areaOptions(d.area_id)}</select></label></fieldset>`).join("");
+    return `<section class="panel discovery-editor"><h2>${escapeHtml(this.t("Configura dispositivi selezionati"))}</h2><p>${escapeHtml(this.t("Scegli il tipo per ciascun indirizzo. La verifica richiede lo stato senza azionare i dispositivi."))}</p><form id="discovery-form"><p id="discovery-draft-notice" role="status" aria-live="polite">${draft.changed ? escapeHtml(this.t("Dati modificati. Ripeti la verifica prima di aggiungere.")) : ""}</p>${rows}<div class="actions"><button type="button" data-action="cancel-discovery-editor">${escapeHtml(this.t("Chiudi"))}</button><button class="primary" ${this.busy || this.loading ? "disabled" : ""}>${escapeHtml(this.t("Verifica dispositivi"))}</button></div></form></section>`;
   }
 
   openDiscoveryEditor() {
@@ -467,7 +551,8 @@ class MyHomeServer1Panel extends HTMLElement {
         incomplete: "Ricerca interrotta. Risultati parziali.",
       };
       const count = key => Number.isSafeInteger(result[key]) && result[key] >= 0 ? result[key] : 0;
-      this.notice = `${outcomes[result.status] || "Ricerca terminata con esito sconosciuto."} Risposte: ${count("responded")}, nuovi: ${count("added")}, già configurati: ${count("configured")}, ignorati: ${count("ignored")}. I dispositivi senza risposta potrebbero essere presenti.`;
+      this.notice = () => this.t(outcomes[result.status] || "Ricerca terminata con esito sconosciuto.") + " " +
+        this.t("Risposte: {responses}, nuovi: {added}, già configurati: {configured}, ignorati: {ignored}. I dispositivi senza risposta potrebbero essere presenti.", { responses: count("responded"), added: count("added"), configured: count("configured"), ignored: count("ignored") });
     } catch (error) {
       this.error = this.message(error);
     } finally {
@@ -550,7 +635,7 @@ class MyHomeServer1Panel extends HTMLElement {
           if (!available.has(where)) this.discoverySelection.delete(where);
         }
         const gateway = root.querySelector(".gateway-status");
-        gateway.textContent = result.connected ? "Gateway connesso" : "Gateway non connesso";
+        gateway.textContent = this.gatewayStatus();
         gateway.classList.toggle("connected", Boolean(result.connected));
         const focus = root.activeElement;
         const template = document.createElement("template");
@@ -694,16 +779,16 @@ class MyHomeServer1Panel extends HTMLElement {
     const rows = this.monitorVisible.filter(e =>
       (!this.monitorWhere || String(e.where || "") === this.monitorWhere.trim()) &&
       (!this.monitorKind || e.kind === this.monitorKind));
-    const details = [...rows].reverse().map(e => `<details data-monitor-seq="${escapeHtml(e.seq)}"><summary><time>${escapeHtml(new Date(e.ts * 1000).toLocaleTimeString("it-IT"))}</time> · ${escapeHtml(e.where || "—")} ${escapeHtml(this.data.devices.find(d => d.where === e.where)?.name || "")} · ${escapeHtml(({event:"Evento bus",response:"Risposta",command:"Comando",error:"Errore",connection:"Connessione"})[e.kind] || e.kind)} · ${escapeHtml(e.detail)}</summary><p>${escapeHtml(e.channel)} · ${escapeHtml(e.direction)}</p><code>${escapeHtml(e.frame || "Telegramma non disponibile")}</code></details>`).join("");
-    const status = !m ? "Monitor fermo" : m.active ? (this.monitorPaused ? "Vista in pausa" : "In ascolto") + " · " + Math.ceil(m.remaining_seconds || 0) + " s" : "Raccolta ferma";
-    return `<section class="panel monitor-panel"><p id="monitor-error" class="error" role="alert">${escapeHtml(this.error)}</p><div class="panel-head"><h2>Monitor del bus</h2><span id="monitor-status" role="status">${escapeHtml(status)}</span></div><p>Solo lettura. Apri una riga per vedere il telegramma.</p><div class="monitor-tools">
-      <label>Indirizzo WHERE<input id="monitor-where" maxlength="44" value="${escapeHtml(this.monitorWhere)}"></label>
-      <label>Tipo<select id="monitor-kind"><option value="">Tutti</option>${Object.entries({event:"Evento bus",response:"Risposta",command:"Comando",error:"Errore",connection:"Connessione"}).map(([v,n])=>`<option value="${v}" ${this.monitorKind===v?"selected":""}>${n}</option>`).join("")}</select></label>
-      <label>Durata<select id="monitor-duration" ${m?.active || this.monitorRequest ? "disabled" : ""}>${[15,30,60].map(n=>`<option value="${n}" ${n===this.monitorDuration?"selected":""}>${n} minuti</option>`).join("")}</select></label>
-      <button class="${m?.active ? "" : "primary"}" data-monitor="${m?.active ? "stop" : "start"}" ${this.monitorRequest && !m?.active ? "disabled" : ""}>${m?.active ? "Ferma" : "Avvia"}</button>
-      <button data-monitor="pause" ${!m?.active ? "disabled" : ""}>${this.monitorPaused ? "Riprendi vista" : "Pausa vista"}</button>
-      <button data-monitor="clear" ${!m || this.monitorRequest ? "disabled" : ""}>Svuota</button><button data-monitor="export" ${!m ? "disabled" : ""}>Esporta sessione</button></div>
-      <p id="monitor-count">${rows.length} visualizzati · ${this.monitorEvents.length} conservati · ${escapeHtml(m?.dropped || 0)} persi</p><div id="monitor-events">${details || "<p>Nessun evento corrisponde ai filtri.</p>"}</div><p>La pausa ferma solo la vista. L’esportazione include le ultime 500 righe, indipendentemente dai filtri.</p></section>`;
+    const details = [...rows].reverse().map(e => `<details data-monitor-seq="${escapeHtml(e.seq)}"><summary><time>${escapeHtml(new Date(e.ts * 1000).toLocaleTimeString(this.locale))}</time> · ${escapeHtml(e.where || "—")} ${escapeHtml(this.data.devices.find(d => d.where === e.where)?.name || "")} · ${escapeHtml(({event:this.t("Evento bus"),response:this.t("Risposta"),command:this.t("Comando"),error:this.t("Errore"),connection:this.t("Connessione")})[e.kind] || e.kind)} · ${escapeHtml(this.backend(e.detail))}</summary><p>${escapeHtml(e.channel)} · ${escapeHtml(e.direction)}</p><code>${escapeHtml(e.frame || this.t("Telegramma non disponibile"))}</code></details>`).join("");
+    const status = !m ? this.t("Monitor fermo") : m.active ? (this.monitorPaused ? this.t("Vista in pausa") : this.t("In ascolto")) + " · " + this.numbers.format(Math.ceil(m.remaining_seconds || 0)) + " s" : this.t("Raccolta ferma");
+    return `<section class="panel monitor-panel"><p id="monitor-error" class="error" role="alert">${escapeHtml(this.display(this.error))}</p><div class="panel-head"><h2>${escapeHtml(this.t("Monitor del bus"))}</h2><span id="monitor-status" role="status">${escapeHtml(status)}</span></div><p>${escapeHtml(this.t("Solo lettura. Apri una riga per vedere il telegramma."))}</p><div class="monitor-tools">
+      <label>${escapeHtml(this.t("Indirizzo WHERE"))}<input id="monitor-where" maxlength="44" value="${escapeHtml(this.monitorWhere)}"></label>
+      <label>${escapeHtml(this.t("Tipo"))}<select id="monitor-kind"><option value="">${escapeHtml(this.t("Tutti"))}</option>${Object.entries({event:this.t("Evento bus"),response:this.t("Risposta"),command:this.t("Comando"),error:this.t("Errore"),connection:this.t("Connessione")}).map(([v,n])=>`<option value="${v}" ${this.monitorKind===v?"selected":""}>${escapeHtml(n)}</option>`).join("")}</select></label>
+      <label>${escapeHtml(this.t("Durata"))}<select id="monitor-duration" ${m?.active || this.monitorRequest ? "disabled" : ""}>${[15,30,60].map(n=>`<option value="${n}" ${n===this.monitorDuration?"selected":""}>${escapeHtml(this.t(n === 15 ? "15 minuti" : n === 30 ? "30 minuti" : "60 minuti"))}</option>`).join("")}</select></label>
+      <button class="${m?.active ? "" : "primary"}" data-monitor="${m?.active ? "stop" : "start"}" ${this.monitorRequest && !m?.active ? "disabled" : ""}>${escapeHtml(m?.active ? this.t("Ferma") : this.t("Avvia"))}</button>
+      <button data-monitor="pause" ${!m?.active ? "disabled" : ""}>${escapeHtml(this.monitorPaused ? this.t("Riprendi vista") : this.t("Pausa vista"))}</button>
+      <button data-monitor="clear" ${!m || this.monitorRequest ? "disabled" : ""}>${escapeHtml(this.t("Svuota"))}</button><button data-monitor="export" ${!m ? "disabled" : ""}>${escapeHtml(this.t("Esporta sessione"))}</button></div>
+      <p id="monitor-count">${escapeHtml(this.t("{shown} visualizzati · {kept} conservati · {lost} persi", { shown: rows.length, kept: this.monitorEvents.length, lost: m?.dropped || 0 }))}</p><div id="monitor-events">${details || `<p>${escapeHtml(this.t("Nessun evento corrisponde ai filtri."))}</p>`}</div><p>${escapeHtml(this.t("La pausa ferma solo la vista. L’esportazione include le ultime 500 righe, indipendentemente dai filtri."))}</p></section>`;
   }
 
   updateMonitorDisplay() {
@@ -740,7 +825,7 @@ class MyHomeServer1Panel extends HTMLElement {
     }
     const pause = current.querySelector('[data-monitor="pause"]');
     if (pause) {
-      pause.textContent = this.monitorPaused ? "Riprendi vista" : "Pausa vista";
+      pause.textContent = this.monitorPaused ? this.t("Riprendi vista") : this.t("Pausa vista");
       pause.disabled = !this.monitor?.active;
     }
     const duration = current.querySelector("#monitor-duration");
@@ -758,36 +843,40 @@ class MyHomeServer1Panel extends HTMLElement {
     }
     const gateway = this.shadowRoot.querySelector(".gateway-status");
     if (gateway) {
-      gateway.textContent = `Gateway ${this.data.connected ? "connesso" : "non connesso"}`;
+      gateway.textContent = this.gatewayStatus();
       gateway.classList.toggle("connected", Boolean(this.data.connected));
     }
     const error = this.shadowRoot.querySelector("#live-error");
-    if (error) error.textContent = this.liveError;
+    if (error) error.textContent = this.display(this.liveError);
+  }
+
+  gatewayStatus() {
+    return this.data.connected ? this.t("Gateway connesso") : this.t("Gateway non connesso");
   }
 
   monitorCards() {
     const d = this.data.diagnostics || {};
     const c = d.counters || {};
-    const cmdLabel = d.connections?.cmd ? "Connesso" :
-      d.cmd_status === "idle" ? "Inattivo" :
-      d.cmd_status === "error" ? "Errore di connessione" : "Non connesso";
+    const cmdLabel = d.connections?.cmd ? this.t("Connesso") :
+      d.cmd_status === "idle" ? this.t("Inattivo") :
+      d.cmd_status === "error" ? this.t("Errore di connessione") : this.t("Non connesso");
     const anomaly = (c.nack || 0) + (c.timeout || 0) + (c.uncertain || 0);
-    return `<article>EVT <b>${d.connections?.evt ? "Connesso" : "Non connesso"}</b><small>Riconnessioni ${escapeHtml(c.evt_reconnections ?? 0)}</small></article>
-      <article>CMD <b>${cmdLabel}</b><small>Riconnessioni ${escapeHtml(c.cmd_reconnections ?? 0)} · Errori ${escapeHtml(c.cmd_errors ?? 0)}</small><small>Chiusure senza richieste in attesa ${escapeHtml(c.cmd_idle_closes ?? 0)}</small></article>
-      <article>Risposta media <b>${d.response_mean_ms == null ? "—" : escapeHtml(d.response_mean_ms) + " ms"}</b></article>
-      <article>Anomalie <b>${escapeHtml(anomaly)}</b><small>NACK, timeout ed esiti incerti</small></article>`;
+    return `<article>EVT <b>${escapeHtml(d.connections?.evt ? this.t("Connesso") : this.t("Non connesso"))}</b><small>${escapeHtml(this.t("Riconnessioni {count}", { count: c.evt_reconnections ?? 0 }))}</small></article>
+      <article>CMD <b>${escapeHtml(cmdLabel)}</b><small>${escapeHtml(this.t("Riconnessioni {count}", { count: c.cmd_reconnections ?? 0 }))} · ${escapeHtml(this.t("Errori {count}", { count: c.cmd_errors ?? 0 }))}</small><small>${escapeHtml(this.t("Chiusure senza richieste in attesa {count}", { count: c.cmd_idle_closes ?? 0 }))}</small></article>
+      <article>${escapeHtml(this.t("Risposta media"))} <b>${d.response_mean_ms == null ? "—" : escapeHtml(this.numbers.format(d.response_mean_ms)) + " ms"}</b></article>
+      <article>${escapeHtml(this.t("Anomalie"))} <b>${escapeHtml(this.numbers.format(anomaly))}</b><small>${escapeHtml(this.t("NACK, timeout ed esiti incerti"))}</small></article>`;
   }
 
   diagnosticsView() {
     const log = this.data.logging || {};
     const diag = this.data.diagnostics || {};
     const counters = diag.counters || {};
-    return `<p id="live-error" class="error" role="status">${escapeHtml(this.liveError)}</p><div class="stats monitor-cards" id="monitor-cards">${this.monitorCards()}</div>` + this.monitorView() + `<div class="grid"><form class="panel" id="log-form"><div class="panel-head"><h2>Log per SSH</h2><button type="button" data-action="refresh">Aggiorna</button></div><p>Livello attuale <strong>${escapeHtml(log.level || "normal")}</strong> · tempo residuo ${Math.ceil((log.remaining_seconds || 0) / 60)} min</p>
-      <label>Livello<select name="level"><option value="normal">Normale</option><option value="detailed" ${log.level === "detailed" ? "selected" : ""}>Dettagliato</option><option value="protocol" ${log.level === "protocol" ? "selected" : ""}>Protocollo</option></select></label>
-      <label>Durata<select name="minutes"><option value="15">15 minuti</option><option value="30">30 minuti</option><option value="60">60 minuti</option></select></label>
-      <label>Dispositivo<select name="where"><option value="">Tutti i dispositivi</option>${this.data.devices.map((item) => `<option value="${escapeHtml(item.where)}" ${item.where === log.where ? "selected" : ""}>${escapeHtml(item.name)} · ${escapeHtml(item.where)}</option>`).join("")}</select></label>
-      <button class="primary" ${this.busy ? "disabled" : ""}>Applica</button></form>
-      <section class="panel" id="monitor-connection"><h2>Connessione</h2><p>Gateway ${this.data.connected ? "connesso" : "non connesso"}</p><div class="metric">Richieste <strong>${escapeHtml(counters.requests ?? 0)}</strong></div><div class="metric">ACK <strong>${escapeHtml(counters.ack ?? 0)}</strong></div><div class="metric">NACK <strong>${escapeHtml(counters.nack ?? 0)}</strong></div><div class="metric">Timeout <strong>${escapeHtml(counters.timeout ?? 0)}</strong></div><div class="metric">Risposta media <strong>${diag.response_mean_ms == null ? "—" : escapeHtml(diag.response_mean_ms) + " ms"}</strong></div></section></div>`;
+    return `<p id="live-error" class="error" role="status">${escapeHtml(this.display(this.liveError))}</p><div class="stats monitor-cards" id="monitor-cards">${this.monitorCards()}</div>` + this.monitorView() + `<div class="grid"><form class="panel" id="log-form"><div class="panel-head"><h2>${escapeHtml(this.t("Log per SSH"))}</h2><button type="button" data-action="refresh">${escapeHtml(this.t("Aggiorna"))}</button></div><p>${escapeHtml(this.t("Livello attuale"))} <strong>${escapeHtml(log.level === "protocol" ? this.t("Protocollo") : log.level === "detailed" ? this.t("Dettagliato") : this.t("Normale"))}</strong> · ${escapeHtml(this.t("tempo residuo {duration}", { duration: this.numbers.format(Math.ceil((log.remaining_seconds || 0) / 60)) + " min" }))}</p>
+      <label>${escapeHtml(this.t("Livello"))}<select name="level"><option value="normal">${escapeHtml(this.t("Normale"))}</option><option value="detailed" ${log.level === "detailed" ? "selected" : ""}>${escapeHtml(this.t("Dettagliato"))}</option><option value="protocol" ${log.level === "protocol" ? "selected" : ""}>${escapeHtml(this.t("Protocollo"))}</option></select></label>
+      <label>${escapeHtml(this.t("Durata"))}<select name="minutes"><option value="15">${escapeHtml(this.t("15 minuti"))}</option><option value="30">${escapeHtml(this.t("30 minuti"))}</option><option value="60">${escapeHtml(this.t("60 minuti"))}</option></select></label>
+      <label>${escapeHtml(this.t("Dispositivo"))}<select name="where"><option value="">${escapeHtml(this.t("Tutti i dispositivi"))}</option>${this.data.devices.map((item) => `<option value="${escapeHtml(item.where)}" ${item.where === log.where ? "selected" : ""}>${escapeHtml(item.name)} · ${escapeHtml(item.where)}</option>`).join("")}</select></label>
+      <button class="primary" ${this.busy ? "disabled" : ""}>${escapeHtml(this.t("Applica"))}</button></form>
+      <section class="panel" id="monitor-connection"><h2>${escapeHtml(this.t("Connessione"))}</h2><p>${escapeHtml(this.gatewayStatus())}</p><div class="metric">${escapeHtml(this.t("Richieste"))} <strong>${escapeHtml(this.numbers.format(counters.requests ?? 0))}</strong></div><div class="metric">ACK <strong>${escapeHtml(this.numbers.format(counters.ack ?? 0))}</strong></div><div class="metric">NACK <strong>${escapeHtml(this.numbers.format(counters.nack ?? 0))}</strong></div><div class="metric">${escapeHtml(this.t("Timeout"))} <strong>${escapeHtml(this.numbers.format(counters.timeout ?? 0))}</strong></div><div class="metric">${escapeHtml(this.t("Risposta media"))} <strong>${diag.response_mean_ms == null ? "—" : escapeHtml(this.numbers.format(diag.response_mean_ms)) + " ms"}</strong></div></section></div>`;
   }
 
   renderPreservingGatewayForm() {
@@ -825,13 +914,13 @@ class MyHomeServer1Panel extends HTMLElement {
 
   settingsView() {
     const gateway = this.gatewayDraft || this.data.gateway || {};
-    return `<div class="grid"><section class="panel"><h2>Ricerca gateway</h2><p>Rileva i gateway nella rete locale. Ogni candidato va verificato con la password OpenWebNet.</p><button type="button" data-action="discover-gateways" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${this.gatewayDiscovering ? "Ricerca in corso…" : "Cerca gateway"}</button>${this.gatewayCandidates.map((candidate,index) => `<p><button type="button" data-gateway-candidate="${index}" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(candidate.name)} — ${escapeHtml(candidate.host)} (${escapeHtml(candidate.source === 'mdns' ? 'mDNS' : candidate.source)})</button></p>`).join("")}</section><form class="panel" id="gateway-form"><h2>Connessione al gateway</h2>${this.data.setup_pending ? "<p>Completa la prima configurazione per attivare i dispositivi.</p>" : ""}
-      <label>Host o indirizzo IP<input name="host" required maxlength="253" value="${escapeHtml(gateway.host)}"></label>
-      <label>Porta OpenWebNet<input type="number" name="port" required min="1" max="65535" value="${escapeHtml(gateway.port || 20000)}"></label>
-      <label>Password OpenWebNet<input type="password" name="password" autocomplete="new-password" placeholder="${gateway.password_configured ? "Reinserisci se cambi host o porta" : "Inserisci la password"}"></label>
-      <label>Cartella esportazioni dentro /config/myhome_exports/<input name="export_folder" required value="${escapeHtml(gateway.export_folder || "myhomeserver1")}"></label>
-      <p>La configurazione corrente è salvata nello storage di Home Assistant.</p>
-      <div class="actions"><button type="button" data-action="verify-gateway" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>Verifica connessione</button><button type="reset">Annulla</button><button class="primary" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>Salva</button></div></form></div>`;
+    return `<div class="grid"><section class="panel"><h2>${escapeHtml(this.t("Ricerca gateway"))}</h2><p>${escapeHtml(this.t("Rileva i gateway nella rete locale. Ogni candidato va verificato con la password OpenWebNet."))}</p><button type="button" data-action="discover-gateways" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(this.gatewayDiscovering ? this.t("Ricerca in corso…") : this.t("Cerca gateway"))}</button>${this.gatewayCandidates.map((candidate,index) => `<p><button type="button" data-gateway-candidate="${index}" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(candidate.name)} — ${escapeHtml(candidate.host)} (${escapeHtml(candidate.source === 'mdns' ? 'mDNS' : candidate.source)})</button></p>`).join("")}</section><form class="panel" id="gateway-form"><h2>${escapeHtml(this.t("Connessione al gateway"))}</h2>${this.data.setup_pending ? `<p>${escapeHtml(this.t("Completa la prima configurazione per attivare i dispositivi."))}</p>` : ""}
+      <label>${escapeHtml(this.t("Host o indirizzo IP"))}<input name="host" required maxlength="253" value="${escapeHtml(gateway.host)}"></label>
+      <label>${escapeHtml(this.t("Porta OpenWebNet"))}<input type="number" name="port" required min="1" max="65535" value="${escapeHtml(gateway.port || 20000)}"></label>
+      <label>${escapeHtml(this.t("Password OpenWebNet"))}<input type="password" name="password" autocomplete="new-password" placeholder="${escapeHtml(gateway.password_configured ? this.t("Reinserisci se cambi host o porta") : this.t("Inserisci la password"))}"></label>
+      <label>${escapeHtml(this.t("Cartella esportazioni dentro /config/myhome_exports/"))}<input name="export_folder" required value="${escapeHtml(gateway.export_folder || "myhomeserver1")}"></label>
+      <p>${escapeHtml(this.t("La configurazione corrente è salvata nello storage di Home Assistant."))}</p>
+      <div class="actions"><button type="button" data-action="verify-gateway" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(this.t("Verifica connessione"))}</button><button type="reset">${escapeHtml(this.t("Annulla"))}</button><button class="primary" ${this.busy || this.gatewayDiscovering ? "disabled" : ""}>${escapeHtml(this.t("Salva"))}</button></div></form></div>`;
   }
 
   async previewImport(devices, source = "file") {
@@ -840,6 +929,7 @@ class MyHomeServer1Panel extends HTMLElement {
     try {
       const { entry_id, revision } = this.data;
       const result = await this._hass.callWS({ type: "myhomeserver1/preview", entry_id, revision, devices });
+      if (source === "discovery" && this.discoveryDraft) this.discoveryDraft.changed = false;
       this.importDraft = { entry_id, revision, devices, results: result.results, completed: false, source };
       this.error = "";
     } catch (error) {
@@ -897,10 +987,10 @@ class MyHomeServer1Panel extends HTMLElement {
     const failed = this.importDraft.results.length - valid - skipped;
     const rows = this.importDraft.results.map(item => {
       const device = this.importDraft.devices[item.index] || {};
-      const label = item.status === "on" || item.status === "off" ? "Verificato" : item.status === "skipped" ? "Saltato" : "Non verificato";
-      return `<li>Riga ${Number(item.index) + 1} · ${escapeHtml(device.name || "Senza nome")} · ${escapeHtml(item.where)} · ${label} · ${escapeHtml(item.reason || "")}</li>`;
+      const label = item.status === "on" || item.status === "off" ? this.t("Verificato") : item.status === "skipped" ? this.t("Saltato") : this.t("Non verificato");
+      return `<li>${escapeHtml(this.t("Riga {number}", { number: Number(item.index) + 1 }))} · ${escapeHtml(device.name || this.t("Senza nome"))} · ${escapeHtml(item.where)} · ${escapeHtml(label)} · ${escapeHtml(this.backend(item.reason))}</li>`;
     }).join("");
-    return `<section class="panel import-preview" aria-live="polite"><h2>${this.importDraft.source === "discovery" ? "Verifica dispositivi scoperti" : "Esito della verifica"}</h2><p>${valid} verificati · ${skipped} saltati · ${failed} non verificati. I dispositivi esistenti vengono conservati.</p><ul>${rows}</ul><div class="actions"><button data-action="close-import">Chiudi</button>${this.importDraft.completed || !valid ? "" : `<button class="primary" data-action="commit-import" ${this.busy || this.loading ? "disabled" : ""}>${this.importDraft.source === "discovery" ? "Aggiungi i verificati" : "Importa i verificati"}</button>`}</div></section>`;
+    return `<section class="panel import-preview" aria-live="polite"><h2>${escapeHtml(this.importDraft.source === "discovery" ? this.t("Verifica dispositivi scoperti") : this.t("Esito della verifica"))}</h2><p>${escapeHtml(this.t("{valid} verificati · {skipped} saltati · {failed} non verificati. I dispositivi esistenti vengono conservati.", { valid, skipped, failed }))}</p><ul>${rows}</ul><div class="actions"><button data-action="close-import">${escapeHtml(this.t("Chiudi"))}</button>${this.importDraft.completed || !valid ? "" : `<button class="primary" data-action="commit-import" ${this.busy || this.loading ? "disabled" : ""}>${escapeHtml(this.importDraft.source === "discovery" ? this.t("Aggiungi i verificati") : this.t("Importa i verificati"))}</button>`}</div></section>`;
   }
 
   async gatewayAction(form, save) {
@@ -926,7 +1016,8 @@ class MyHomeServer1Panel extends HTMLElement {
         this.gatewayDraft = null;
         await this.load(this.data.entry_id);
       }
-      this.notice = save ? "Connessione salvata." : "Connessione verificata." + (values.get("password") ? " Reinserisci la nuova password per salvarla." : "");
+      const remindPassword = !save && Boolean(values.get("password"));
+      this.notice = save ? "Connessione salvata." : () => this.t("Connessione verificata.") + (remindPassword ? " " + this.t("Reinserisci la nuova password per salvarla.") : "");
       this.error = "";
     } catch (error) {
       this.error = this.message(error);
@@ -940,18 +1031,19 @@ class MyHomeServer1Panel extends HTMLElement {
   editor() {
     if (!this.editing) return "";
     const device = this.editing.device;
-    const advanced = `<label>Tipo<select name="domain"><option value="light" ${device.domain === "light" ? "selected" : ""}>Luce</option><option value="switch" ${device.domain === "switch" ? "selected" : ""}>Interruttore</option></select></label>
-      <label>Indirizzo WHERE<input name="where" required value="${escapeHtml(device.where)}"></label>`;
-    return `<dialog aria-labelledby="edit-title"><form id="edit-form"><h2 id="edit-title">${this.editing.original ? "Modifica dispositivo" : "Aggiungi dispositivo"}</h2>
-      ${this.editing.original ? `<p class="device-identity"><strong>${escapeHtml(device.name)}</strong><br>${device.domain === "light" ? "Luce" : "Interruttore"} · Indirizzo ${escapeHtml(device.where)}</p>` : ""}
-      <label>Nome dispositivo<input name="name" required maxlength="100" value="${escapeHtml(device.name)}" aria-describedby="edit-error"></label>
-      <label>Area<select name="area_id">${this.areaOptions(device.area_id)}</select></label>
-      ${this.editing.original ? `<details><summary>Impostazioni avanzate</summary>${advanced}</details>` : advanced}
-      <p class="error" role="alert" id="edit-error">${escapeHtml(this.editError)}</p>
-      <div class="actions">${this.editing.original ? '<button type="button" data-action="delete">Elimina</button>' : ""}<button type="button" data-action="cancel">Annulla</button><button class="primary" ${this.busy ? "disabled" : ""}>Salva modifiche</button></div></form></dialog>`;
+    const advanced = `<label>${escapeHtml(this.t("Tipo"))}<select name="domain"><option value="light" ${device.domain === "light" ? "selected" : ""}>${escapeHtml(this.t("Luce"))}</option><option value="switch" ${device.domain === "switch" ? "selected" : ""}>${escapeHtml(this.t("Interruttore"))}</option></select></label>
+      <label>${escapeHtml(this.t("Indirizzo WHERE"))}<input name="where" required value="${escapeHtml(device.where)}"></label>`;
+    return `<dialog aria-labelledby="edit-title"><form id="edit-form"><h2 id="edit-title">${escapeHtml(this.editing.original ? this.t("Modifica dispositivo") : this.t("Aggiungi dispositivo"))}</h2>
+      ${this.editing.original ? `<p class="device-identity"><strong>${escapeHtml(device.name)}</strong><br>${escapeHtml(device.domain === "light" ? this.t("Luce") : this.t("Interruttore"))} · ${escapeHtml(this.t("Indirizzo {where}", { where: String(device.where) }))}</p>` : ""}
+      <label>${escapeHtml(this.t("Nome dispositivo"))}<input name="name" required maxlength="100" value="${escapeHtml(device.name)}" aria-describedby="edit-error"></label>
+      <label>${escapeHtml(this.t("Area"))}<select name="area_id">${this.areaOptions(device.area_id)}</select></label>
+      ${this.editing.original ? `<details><summary>${escapeHtml(this.t("Impostazioni avanzate"))}</summary>${advanced}</details>` : advanced}
+      <p class="error" role="alert" id="edit-error">${escapeHtml(this.display(this.editError))}</p>
+      <div class="actions">${this.editing.original ? `<button type="button" data-action="delete">${escapeHtml(this.t("Elimina"))}</button>` : ""}<button type="button" data-action="cancel">${escapeHtml(this.t("Annulla"))}</button><button class="primary" ${this.busy ? "disabled" : ""}>${escapeHtml(this.t("Salva modifiche"))}</button></div></form></dialog>`;
   }
 
   render() {
+    this.lang = this.locale;
     if (this.data?.setup_pending) this.view = "settings";
     const root = this.shadowRoot;
     const sameDevices = this.view === "devices" && this.data && this.renderedView === this.view &&
@@ -970,7 +1062,7 @@ class MyHomeServer1Panel extends HTMLElement {
     this.renderedEntry = this.data?.entry_id;
     this.renderedGeneration = this.entryGeneration;
     this.filteredAddresses = this.view === "devices" && this.data && this.availability ? this.data.devices.filter(device =>
-      (this.availability === "available") === (this.state(device) !== "Non disponibile")
+      (this.availability === "available") === (this.statusKey(device) !== "unavailable")
     ).map(device => device.where).join(",") : null;
     const oldLog = root.querySelector("#log-form");
     const logDraft = oldLog ? Object.fromEntries([...oldLog.querySelectorAll("select")].map(e => [e.name, e.value])) : null;
@@ -979,7 +1071,7 @@ class MyHomeServer1Panel extends HTMLElement {
     const openMonitorRows = new Set([...root.querySelectorAll("#monitor-events details[open]")].map(e => e.dataset.monitorSeq));
     root.innerHTML = `<style>
       .room-device[role=button],.room-head[role=button]{cursor:pointer}.room-device[role=button]:focus-visible,.room-head[role=button]:focus-visible{outline:3px solid #1458b8;outline-offset:-3px}.room-device.selected-row,.room-head.room-selected{background:var(--secondary-background-color,#e8f5f8)}.room-head .selection-label{margin-left:auto;font-weight:700;color:var(--primary-color,#1768de)}.selection-bar{position:fixed;z-index:4;bottom:20px;left:50%;transform:translateX(-50%);width:min(650px,calc(100% - 24px));display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;background:#173e4a;color:white;border-radius:12px;box-shadow:0 12px 35px #0005}.selection-bar strong,.selection-bar small,.bulk-review small{display:block}.selection-bar .primary{margin-left:auto}.bulk-review{max-height:40vh;overflow:auto;border:1px solid var(--divider-color,#ddd);border-radius:8px}.bulk-review>div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--divider-color,#ddd)}.bulk-undo{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);padding:10px;background:#173e4a;color:white;border-radius:8px;z-index:5}
-      .pill[data-status="Acceso"]{background:#d7f0dc;color:#165c26}.pill[data-status="Spento"]{background:#dce7f1;color:#294a66}.pill[data-status="Non disponibile"]{background:#fff0d4;color:#744600}
+      .pill[data-status="on"]{background:#d7f0dc;color:#165c26}.pill[data-status="off"]{background:#dce7f1;color:#294a66}.pill[data-status="unavailable"]{background:#fff0d4;color:#744600}
       .stats.monitor-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.monitor-cards b,.monitor-cards small{display:block}.monitor-cards b{font-size:19px;margin-top:6px}.monitor-cards small{color:var(--secondary-text-color,#526672)}@media(max-width:960px){.stats.monitor-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}.monitor-tools{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:18px 0}.monitor-tools label{display:block}.monitor-tools input,.monitor-tools select{display:block}#monitor-events{max-height:380px;overflow:auto}#monitor-events details{border-top:1px solid var(--divider-color,#ddd);padding:12px 0}#monitor-events summary{cursor:pointer}#monitor-events code{display:block;overflow-wrap:anywhere;padding:10px}.discovery-editor{margin:0 0 24px}.discovery-editor fieldset{margin:16px 0;border:1px solid var(--divider-color,#dce5eb);border-radius:8px}.discovery-editor label{display:block;margin:12px 0}.discovery-editor label input,.discovery-editor label select{display:block;width:100%;margin-top:5px}.discovery-filter{display:block;margin:20px 0}.discovered{padding:12px 0;border-bottom:1px solid var(--divider-color,#dce5eb)}.discovered p{margin:6px 0}.import-preview{margin:0 0 24px}.import-preview ul{padding-inline-start:24px;overflow-wrap:anywhere}
       @media(max-width:700px){.discovered{align-items:flex-start;flex-direction:column}.discovered .actions{justify-content:flex-start}.devices-panel>.panel-head{align-items:stretch;flex-direction:column}.devices-panel>.panel-head .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.devices-panel>.panel-head .actions button{min-width:0;white-space:normal;font-size:13px}.devices-panel>.panel-head .actions .primary{grid-column:1/-1}}
       :host{display:block;color:var(--primary-text-color,#202b32);background:var(--primary-background-color,#f3f6f8);min-height:100vh;font:15px/1.5 var(--paper-font-body1_-_font-family,Arial,sans-serif)}
@@ -1008,14 +1100,18 @@ class MyHomeServer1Panel extends HTMLElement {
       .selection-bar[hidden]{display:none}
       .room-head .selection-label{display:grid;flex:0 0 100px;min-width:0;line-height:1.3}
       .room-head .selection-label::before,.room-head .selection-label::after,.room-head .selection-label>span{grid-area:1 / 1;overflow-wrap:anywhere;color:inherit}
-      .room-head .selection-label::before{content:"Seleziona stanza";visibility:hidden}
-      .room-head .selection-label::after{content:"Deseleziona stanza";visibility:hidden}
+      .room-head .selection-label::before{content:attr(data-select);visibility:hidden}
+      .room-head .selection-label::after{content:attr(data-deselect);visibility:hidden}
       @container (max-width:700px){
         .room-head{display:grid;grid-template-columns:18px minmax(0,1fr) 100px;gap:4px 8px}
         .room-head>ha-icon{grid-column:1;grid-row:1;align-self:start}
         .room-head>strong{grid-column:2;grid-row:1;min-width:0;overflow-wrap:anywhere}
         .room-head>span:not(.selection-label){grid-column:2;grid-row:2;min-width:0;overflow-wrap:anywhere}
         .room-head .selection-label{grid-column:3;grid-row:1 / span 2;width:100%;margin-left:0}
+      }
+      @container (max-width:480px){
+        .filters label{grid-column:1/-1}
+        .filters select{width:100%}
       }
       .ha-mobile-header{display:none;position:sticky;top:0;z-index:6;align-items:center;gap:12px;padding:4px 14px;background:#14243c;color:#fff;min-height:56px;border-bottom:1px solid #294260}
       .ha-mobile-header button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:44px;height:44px;padding:0;border:1px solid #789bcf;border-radius:8px;background:#294260;color:#fff}
@@ -1029,9 +1125,9 @@ class MyHomeServer1Panel extends HTMLElement {
         .selection-bar button{min-width:0;width:100%;margin:0;padding:10px 4px;font-size:13px}
         .selection-bar .primary{margin:0}
       }
-    </style><header class="ha-mobile-header"><button type="button" data-action="ha-menu" aria-label="Apri menu Home Assistant" title="Apri menu Home Assistant"><ha-icon icon="mdi:menu" aria-hidden="true"></ha-icon></button><strong>MyHome</strong></header><div class="layout"><nav aria-label="MyHome"><strong>MyHome</strong>${[["devices","Dispositivi","view-dashboard-outline"],["discovery","Scoperti","radar"],["diagnostics","Diagnostica","pulse"],["settings","Impostazioni","cog-outline"]].map(([key,title,icon]) => `<button data-view="${key}" ${this.scanning || this.gatewayDiscovering || (this.data?.setup_pending && key !== "settings") ? "disabled" : ""} class="${this.view === key ? "active" : ""}" ${this.view === key ? 'aria-current="page"' : ""}><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${title}</button>`).join("")}</nav><main class="${this.view === "devices" ? "devices-content" : ""}"><header class="page-header"><div><div class="crumb">MYHOME / GESTIONE</div><h1>${({devices:"Dispositivi",discovery:"Dispositivi scoperti",diagnostics:"Diagnostica",settings:"Impostazioni"})[this.view] || "MyHome"}</h1></div>${this.data ? `<span class="gateway-status ${this.data.connected ? "connected" : ""}">${this.data.setup_pending ? "Da configurare" : `Gateway ${this.data.connected ? "connesso" : "non connesso"}`}</span>` : ""}</header>
-    ${this.error ? `<p class="error" role="alert">${escapeHtml(this.error)}</p>` : ""}${this.notice ? `<p class="notice" role="status">${escapeHtml(this.notice)}</p>` : ""}
-    ${this.loading && !this.data ? "<p>Caricamento in corso…</p>" : !this.data ? '<button data-action="retry">Riprova</button>' : `${this.data.entries?.length > 1 ? `<label>Gateway <select id="entry" ${this.scanning || this.gatewayDiscovering ? "disabled" : ""}>${this.data.entries.map((entry) => `<option value="${escapeHtml(entry.entry_id)}" ${entry.entry_id === this.data.entry_id ? "selected" : ""}>${escapeHtml(entry.title)}</option>`).join("")}</select></label>` : ""}${this.view === "devices" ? this.devicesView() : this.view === "discovery" ? this.discoveryView() : this.view === "diagnostics" ? this.diagnosticsView() : this.settingsView()}`}${this.editor()}${this.bulkEditor()}</main></div>`;
+    </style><header class="ha-mobile-header"><button type="button" data-action="ha-menu" aria-label="${escapeHtml(this.t("Apri menu Home Assistant"))}" title="${escapeHtml(this.t("Apri menu Home Assistant"))}"><ha-icon icon="mdi:menu" aria-hidden="true"></ha-icon></button><strong>MyHome</strong></header><div class="layout"><nav aria-label="MyHome"><strong>MyHome</strong>${[["devices","Dispositivi","view-dashboard-outline"],["discovery","Scoperti","radar"],["diagnostics","Diagnostica","pulse"],["settings","Impostazioni","cog-outline"]].map(([key,title,icon]) => `<button data-view="${key}" ${this.scanning || this.gatewayDiscovering || (this.data?.setup_pending && key !== "settings") ? "disabled" : ""} class="${this.view === key ? "active" : ""}" ${this.view === key ? 'aria-current="page"' : ""}><ha-icon icon="mdi:${icon}" aria-hidden="true"></ha-icon>${escapeHtml(this.t(title))}</button>`).join("")}</nav><main class="${this.view === "devices" ? "devices-content" : ""}"><header class="page-header"><div><div class="crumb">${escapeHtml(this.t("MYHOME / GESTIONE"))}</div><h1>${escapeHtml(this.t(({devices:"Dispositivi",discovery:"Dispositivi scoperti",diagnostics:"Diagnostica",settings:"Impostazioni"})[this.view] || "MyHome"))}</h1></div>${this.data ? `<span class="gateway-status ${this.data.connected ? "connected" : ""}">${escapeHtml(this.data.setup_pending ? this.t("Da configurare") : this.gatewayStatus())}</span>` : ""}</header>
+    ${this.error ? `<p class="error" role="alert">${escapeHtml(this.display(this.error))}</p>` : ""}${this.notice ? `<p class="notice" role="status">${escapeHtml(this.display(this.notice))}</p>` : ""}
+    ${this.loading && !this.data ? `<p>${escapeHtml(this.t("Caricamento in corso…"))}</p>` : !this.data ? `<button data-action="retry">${escapeHtml(this.t("Riprova"))}</button>` : `${this.data.entries?.length > 1 ? `<label>${escapeHtml(this.t("Gateway"))} <select id="entry" ${this.scanning || this.gatewayDiscovering ? "disabled" : ""}>${this.data.entries.map((entry) => `<option value="${escapeHtml(entry.entry_id)}" ${entry.entry_id === this.data.entry_id ? "selected" : ""}>${escapeHtml(entry.title === "MyHome - Da configurare" ? this.t("MyHome - Da configurare") : entry.title)}</option>`).join("")}</select></label>` : ""}${this.view === "devices" ? this.devicesView() : this.view === "discovery" ? this.discoveryView() : this.view === "diagnostics" ? this.diagnosticsView() : this.settingsView()}`}${this.editor()}${this.bulkEditor()}</main></div>`;
     if (this.importDraft?.source !== "discovery" && this.importDraft && this.view === "devices") {
       root.querySelector(".stats").insertAdjacentHTML("afterend", this.importView());
     }
@@ -1158,7 +1254,8 @@ class MyHomeServer1Panel extends HTMLElement {
       try {
         const result = await this._hass.callWS({ type: "myhomeserver1/export", entry_id: context.entryId, revision: context.revision });
         if (!this.contextCurrent(context)) { this.discardStaleResult(true); return; }
-        this.notice = `Esportato in ${result.path}`;
+        const path = result.path;
+        this.notice = () => this.t("Esportato in {path}", { path });
         this.error = "";
       } catch (error) {
         if (!this.contextCurrent(context)) { this.discardStaleResult(true); return; }
@@ -1174,7 +1271,7 @@ class MyHomeServer1Panel extends HTMLElement {
     root.querySelector('[data-action="import-raspberry"]')?.addEventListener("click", async () => {
       const context = this.importContext();
       if (!this.contextCurrent(context)) return;
-      const filename = prompt("Nome del file JSON nella cartella di esportazione");
+      const filename = prompt(this.t("Nome del file JSON nella cartella di esportazione"));
       if (!filename) return;
       try {
         const result = await this._hass.callWS({ type: "myhomeserver1/read_export", entry_id: context.entryId, filename });
@@ -1218,7 +1315,8 @@ class MyHomeServer1Panel extends HTMLElement {
       if (this.importDraft?.source === "discovery" && !this.importDraft.completed) {
         this.importDraft = null;
         root.querySelector(".import-preview")?.remove();
-        root.querySelector("#discovery-draft-notice").textContent = "Dati modificati. Ripeti la verifica prima di aggiungere.";
+        this.discoveryDraft.changed = true;
+        root.querySelector("#discovery-draft-notice").textContent = this.t("Dati modificati. Ripeti la verifica prima di aggiungere.");
       }
     }));
     root.querySelector("#discovery-form")?.addEventListener("submit", event => {
@@ -1228,7 +1326,7 @@ class MyHomeServer1Panel extends HTMLElement {
     root.querySelector('[data-action="cancel"]')?.addEventListener("click", () => { if (this.busy) return; this.returnFocusWhere = this.editing?.original; this.editing = null; this.error = ""; this.render(); });
     root.querySelector('[data-action="delete"]')?.addEventListener("click", () => {
       const name = this.editing.device.name;
-      if (confirm(`Eliminare ${name}? Le personalizzazioni dell'entità potrebbero andare perse.`)) this.save(this.data.devices.filter((d) => d.where !== this.editing.original).map(this.serialized));
+      if (confirm(this.t("Eliminare {name}? Le personalizzazioni dell'entità potrebbero andare perse.", { name }))) this.save(this.data.devices.filter((d) => d.where !== this.editing.original).map(this.serialized));
     });
     root.querySelector("#edit-form")?.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -1236,7 +1334,7 @@ class MyHomeServer1Panel extends HTMLElement {
       const values = new FormData(event.currentTarget);
       const device = { name: String(values.get("name")).trim(), domain: values.get("domain"), where: String(values.get("where")).trim(), area_id: values.get("area_id") || null };
       if (!device.name || !device.where || this.data.devices.some((d) => d.where === device.where && d.where !== this.editing.original)) {
-        root.querySelector("#edit-error").textContent = "Inserisci nome e indirizzo univoci.";
+        this.showEditError("Inserisci nome e indirizzo univoci.");
         return;
       }
       const devices = this.data.devices.filter((d) => d.where !== this.editing.original).map(this.serialized);
@@ -1249,9 +1347,8 @@ class MyHomeServer1Panel extends HTMLElement {
       }
       this.busy = true;
       const editing = this.editing;
-      const errorElement = root.querySelector("#edit-error");
       const submit = root.querySelector('#edit-form button[type="submit"], #edit-form button.primary');
-      errorElement.textContent = "Verifica del dispositivo in corso…";
+      this.showEditError("Verifica del dispositivo in corso…");
       submit.disabled = true;
       const request = {
         type: "myhomeserver1/preview", entry_id: this.data.entry_id,
@@ -1266,13 +1363,14 @@ class MyHomeServer1Panel extends HTMLElement {
           this.busy = false;
           return await this.save(devices);
         } else {
-          errorElement.textContent = result.results?.[0]?.reason || "Il dispositivo non ha risposto.";
+          this.showEditError(result.results?.[0]?.reason || "Il dispositivo non ha risposto.");
         }
       } catch (error) {
-        errorElement.textContent = this.message(error);
+        this.showEditError(this.message(error));
       } finally {
         this.busy = false;
-        if (submit.isConnected) submit.disabled = false;
+        const currentSubmit = root.querySelector("#edit-form button.primary");
+        if (currentSubmit) currentSubmit.disabled = false;
       }
     });
     root.querySelector('[data-action="discover-gateways"]')?.addEventListener("click", () => this.discoverGateways(true, true));
@@ -1301,6 +1399,12 @@ class MyHomeServer1Panel extends HTMLElement {
 
   serialized(device) {
     return { where: device.where, domain: device.domain, name: device.name, area_id: device.area_id || null };
+  }
+
+  showEditError(message) {
+    this.editError = message;
+    const field = this.shadowRoot.querySelector("#edit-error");
+    if (field) field.textContent = this.display(message);
   }
 
   openEditor(where = null, discovered = "") {
