@@ -49,10 +49,13 @@ ACTION_EXPORT = "export"
 ACTION_SAVE = "save"
 ACTION_CLOSE = "close"
 
-SUPPORTED_DEVICE_DOMAINS = ("light", "switch")
+SUPPORTED_DEVICE_DOMAINS = ("light", "switch", "dimmer", "cover", "cover_position")
 
 DOMAIN_OPTIONS = {
     "light": "Luce (light)",
+    "cover": "Tapparella (cover)",
+    "cover_position": "Tapparella evoluta (%)",
+    "dimmer": "Dimmer (20–100%)",
     "switch": "Interruttore (switch)",
 }
 
@@ -593,9 +596,23 @@ class Mhs1OptionsFlow(config_entries.OptionsFlow):
                 if pending:
                     data = self._entry.data
                     params = Mhs1ConnParams(data[CONF_HOST], data[CONF_PORT], data[CONF_PASSWORD])
-                    checked = await self.hass.async_add_executor_job(probe_devices, params, pending)
+                    covers = {d.where for d in self._devices if d.domain in ("cover", "cover_position")}
+                    if covers:
+                        try:
+                            normalize_devices([{"domain": "cover", "where": w} for w in covers])
+                        except ValueError:
+                            return self.async_show_form(
+                                step_id="save", data_schema=vol.Schema({}),
+                                errors={"base": "invalid_devices_payload"},
+                            )
+                        positioned = {d.where for d in self._devices if d.domain == "cover_position"}
+                        checked = await self.hass.async_add_executor_job(
+                            probe_devices, params, pending, covers, positioned
+                        )
+                    else:
+                        checked = await self.hass.async_add_executor_job(probe_devices, params, pending)
                     failed = [f"{address}: {checked.get(address, 'not_checked')}"
-                              for address in pending if checked.get(address) not in ("on", "off")]
+                              for address in pending if checked.get(address) not in ("on", "off", "verified")]
                     if failed:
                         return self.async_show_form(
                             step_id="save", data_schema=vol.Schema({}),

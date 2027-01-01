@@ -26,7 +26,7 @@ async def async_setup_entry(
     entities: list[Mhs1Light] = []
 
     for where, domain in ctl.where_to_domain.items():
-        if domain != "light":
+        if domain not in ("light", "dimmer"):
             continue
 
         name = (ctl.where_to_name.get(where) or "").strip()
@@ -38,14 +38,17 @@ async def async_setup_entry(
                 entry_id=entry.entry_id,
                 where=where,
                 name=name,
+                dimmer=domain == "dimmer",
             )
         )
 
+    if groups := getattr(rt, "groups", None):
+        entities.extend(Mhs1Group(entry.entry_id, row) for row in groups.configured.values())
     async_add_entities(entities, update_before_add=False)
 
 
 class Mhs1Light(LightEntity):
-    """Representation of a MyHomeServer1 on/off light."""
+    """Representation of a MyHomeServer1 light or classic dimmer."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -54,7 +57,12 @@ class Mhs1Light(LightEntity):
     _attr_supported_color_modes = {ColorMode.ONOFF}
     _attr_color_mode = ColorMode.ONOFF
 
-    def __init__(self, entry_id: str, where: str, name: str) -> None:
+    def __init__(self, entry_id: str, where: str, name: str, dimmer: bool = False) -> None:
+        self._dimmer = dimmer
+        if dimmer:
+            self._attr_color_mode = ColorMode.BRIGHTNESS
+            self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+            self._attr_brightness = None
         self._entry_id = entry_id
         self._where = where
         self._attr_name = name
@@ -87,7 +95,10 @@ class Mhs1Light(LightEntity):
 
             # The dispatcher may still have updates queued from a closed session.
             current = controller.state.get(self._where) if controller.connected else None
-            if current != self._state:
+            level = controller.brightness.get(self._where) if self._dimmer and current else None
+            if current != self._state or (self._dimmer and level != self._attr_brightness):
+                if self._dimmer:
+                    self._attr_brightness = level
                 self._state = current
                 self.async_write_ha_state()
 
@@ -107,9 +118,53 @@ class Mhs1Light(LightEntity):
     async def async_turn_on(self, **kwargs) -> None:
         """Turn the light on."""
         rt: Mhs1Runtime = self.hass.data[DOMAIN][self._entry_id]
-        await rt.async_set_output(self.hass, self._where, True, "light")
+        if self._dimmer:
+            await rt.async_set_output(self.hass, self._where, kwargs.get("brightness", True), "dimmer")
+        else:
+            await rt.async_set_output(self.hass, self._where, True, "light")
 
     async def async_turn_off(self, **kwargs) -> None:
         """Turn the light off."""
         rt: Mhs1Runtime = self.hass.data[DOMAIN][self._entry_id]
-        await rt.async_set_output(self.hass, self._where, False, "light")
+        await rt.async_set_output(self.hass, self._where, False, "dimmer" if self._dimmer else "light")
+
+
+class Mhs1Group(Mhs1Light):
+    """WHO 1 aggregate. A group never masquerades as a physical point."""
+
+    def __init__(self, entry_id, row):
+        super().__init__(entry_id, row["where"], row["name"])
+        self._attr_icon = row["icon"]
+        self._members = tuple(row["members"])
+        self._attr_extra_state_attributes = {}
+
+    @property
+    def unique_id(self):
+        return f"{self._entry_id}_group_{self._where}"
+
+    async def async_added_to_hass(self):
+        from .groups import aggregate
+        ctl = self.hass.data[DOMAIN][self._entry_id].controller
+
+        @callback
+        def update(where, state):
+            if where is not None and where not in self._members:
+                return
+            summary = aggregate(ctl, self._members)
+            current = summary.pop("state")
+            self._state = None if current == "unavailable" else current.upper()
+            self._attr_extra_state_attributes = dict(
+                group_id=self._where, members=self._members, members_count=len(self._members), **summary
+            )
+            self.async_write_ha_state()
+
+        self._unsub = async_dispatcher_connect(self.hass, state_signal(self._entry_id), update)
+        update(None, None)
+
+    async def async_turn_on(self, **kwargs):
+        rt = self.hass.data[DOMAIN][self._entry_id]
+        await rt.async_set_output(self.hass, self._where, True, "group")
+
+    async def async_turn_off(self, **kwargs):
+        rt = self.hass.data[DOMAIN][self._entry_id]
+        await rt.async_set_output(self.hass, self._where, False, "group")

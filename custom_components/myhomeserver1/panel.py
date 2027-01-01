@@ -63,7 +63,7 @@ def _configured_rows(hass: HomeAssistant, entry_id: str, devices: list) -> list[
     entities = _entities(hass, entry_id)
     rows = devices_to_dicts(devices)
     for row in rows:
-        entity = entities.get(f"{entry_id}_{row['domain']}_{row['where']}")
+        entity = entities.get(f"{entry_id}_{_platform(row['domain'])}_{row['where']}")
         row["area_id"] = entity.area_id if entity else None
         row["entity_id"] = entity.entity_id if entity else None
     return rows
@@ -91,7 +91,9 @@ async def async_get_data(hass: HomeAssistant, entry_id: str | None = None) -> di
     connected = bool(controller and controller.connected)
     for row in rows:
         state = controller.state.get(row["where"]) if connected else None
-        row["available"] = state in ("ON", "OFF")
+        if row["domain"] == "cover_position":
+            row["position"] = controller.positions.get(row["where"]) if connected else None
+        row["available"] = state in ("ON", "OFF", "OPENING", "CLOSING", "STOPPED")
         row["state"] = state.lower() if row["available"] else "unavailable"
     discovered = []
     discovery = getattr(runtime, "discovery", None)
@@ -106,6 +108,12 @@ async def async_get_data(hass: HomeAssistant, entry_id: str | None = None) -> di
                     "last_state": item.last_state, "count": item.count,
                     "first_seen_ts": item.first_seen_ts, "last_seen_ts": item.last_seen_ts,
                 })
+    groups = runtime.groups.view() if getattr(runtime, "groups", None) else None
+    if groups and groups["rows"]:
+        entities = _entities(hass, entry.entry_id)
+        for group in groups["rows"]:
+            entity = entities.get(f"{entry.entry_id}_group_{group['where']}")
+            group["entity_id"] = entity.entity_id if entity else None
     return {
         "entry_id": entry.entry_id,
         "title": entry.title,
@@ -123,6 +131,7 @@ async def async_get_data(hass: HomeAssistant, entry_id: str | None = None) -> di
             for item in hass.config_entries.async_entries(DOMAIN)
         ],
         "devices": rows,
+        "groups": groups,
         "areas": [{"area_id": area.id, "name": area.name} for area in ar.async_get(hass).async_list_areas()],
         "discovered": discovered,
         "discovery_writable": bool(discovery and discovery.available),
@@ -159,15 +168,22 @@ async def async_save_devices(
             raise PanelError("conflict", "La configurazione è cambiata. Ricarica prima di salvare.")
         known = {(d.where, d.domain) for d in previous}
         added = [d.where for d in normalized if (d.where, d.domain) not in known]
-        states = await _probe(hass, entry, added)
+        states = await _probe(hass, entry, added, normalized)
         for where in added:
             status = states.get(where, "not_checked")
-            if status not in ("on", "off"):
+            if status not in ("on", "off", "verified"):
                 raise PanelError("unverified", f"WHERE {where} - {_REASONS.get(status, 'Verifica fallita')}")
         return await _persist(hass, entry, normalized, devices)
 
 
+def _platform(domain):
+    if domain == "cover_position":
+        return "cover"
+    return "light" if domain == "dimmer" else domain
+
+
 _REASONS = {
+    "verified": "Verificato",
     "on": "Verificato, acceso", "off": "Verificato, spento",
     "nack": "Richiesta rifiutata dal gateway", "timeout": "Tempo di risposta scaduto",
     "offline": "Connessione al gateway non riuscita", "no_state": "Stato non confermato",
@@ -175,10 +191,16 @@ _REASONS = {
 }
 
 
-async def _probe(hass, entry, addresses):
+async def _probe(hass, entry, addresses, devices):
     if not addresses:
         return {}
     params = Mhs1ConnParams(entry.data[CONF_HOST], entry.data[CONF_PORT], entry.data[CONF_PASSWORD])
+    covers = {d.where for d in devices if d.domain in ("cover", "cover_position")}
+    positioned = {d.where for d in devices if d.domain == "cover_position"}
+    if positioned:
+        return await hass.async_add_executor_job(probe_devices, params, addresses, covers, positioned)
+    if covers:
+        return await hass.async_add_executor_job(probe_devices, params, addresses, covers)
     return await hass.async_add_executor_job(probe_devices, params, addresses)
 
 
@@ -218,13 +240,13 @@ async def async_import_devices(hass, entry_id, revision, devices, *, commit=Fals
                 row["reason"] = "Area assente in Home Assistant."
             else:
                 pending[where] = (device, row)
-        states = await _probe(hass, entry, list(pending))
+        states = await _probe(hass, entry, list(pending), [pair[0] for pair in pending.values()])
         additions = []
         assignments = []
         for where, (device, row) in pending.items():
             status = states.get(where, "not_checked")
             row.update(status=status, reason=_REASONS.get(status, "Verifica fallita"))
-            if status in ("on", "off"):
+            if status in ("on", "off", "verified"):
                 additions.append(device)
                 assignments.append(devices[row["index"]])
         if len(previous) + len(additions) > 2000 and replace_where is None:
@@ -261,7 +283,7 @@ def _apply_areas(hass: HomeAssistant, entry_id: str, devices: list[dict]) -> lis
     for raw in devices:
         if "area_id" not in raw:
             continue
-        entity = entities.get(f"{entry_id}_{str(raw['domain']).strip().lower()}_{str(raw['where']).strip()}")
+        entity = entities.get(f"{entry_id}_{_platform(str(raw['domain']).strip().lower())}_{str(raw['where']).strip()}")
         if entity is None:
             pending.append(raw)
         elif entity.area_id != raw["area_id"]:
@@ -563,6 +585,66 @@ async def ws_monitor(hass, connection, msg):
         connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command({
+    "type": "myhomeserver1/groups", vol.Required("entry_id"): str,
+    vol.Required("action"): str, vol.Required("revision"): str,
+    vol.Optional("payload"): vol.Any(str, dict),
+    vol.Optional("include_areas"): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_groups(hass, connection, msg):
+    key = msg["entry_id"]
+    try:
+        async with entry_lock(hass, key):
+            runtime = _loaded_runtime(hass, key)
+            manager = runtime.groups
+            areas = {a.id for a in ar.async_get(hass).async_list_areas()}
+            action, payload = msg["action"], msg.get("payload")
+            include_areas = msg.get("include_areas", False)
+            if action in ("export", "read"):
+                from functools import partial
+                from .export_files import write_groups
+                from .groups import FORMAT
+                folder = _entry(hass, key).data.get("export_folder", DOMAIN)
+                if not manager.available or manager.revision != msg["revision"]:
+                    raise ValueError("conflict")
+                if action == "export":
+                    doc = dict(format=FORMAT, version=1, groups=[r for w,r in manager.configured.items()
+                               if include_areas or w.startswith("#")])
+                    path = await hass.async_add_executor_job(write_groups, hass.config.config_dir, folder, doc)
+                    connection.send_result(msg["id"], {"path": path})
+                    return
+                payload = await hass.async_add_executor_job(
+                    partial(read_export, hass.config.config_dir, folder, payload, groups=True)
+                )
+                action = "import"
+            if action == "import" and len(json.dumps(payload, ensure_ascii=False).encode()) > 2097152:
+                raise ValueError("invalid_groups")
+            if not include_areas:
+                if action == "import" and isinstance(payload, dict) and isinstance(payload.get("groups"), list):
+                    payload = {**payload, "groups": [r for r in payload["groups"]
+                               if not isinstance(r, dict) or not isinstance(r.get("where"), str)
+                               or r["where"].startswith("#") or r["where"] not in ("0", "00", "100", *map(str, range(1,10)))]}
+                if action in ("ignore", "restore", "delete", "edit", "add", "refresh"):
+                    w = payload.get("where") if isinstance(payload, dict) else payload
+                    if not isinstance(w, str) or not w.startswith("#"):
+                        raise ValueError("invalid_scope")
+            result = await manager.handle(action, payload, msg["revision"], areas, runtime.scan_cancel is not None,
+                                          include_areas=include_areas)
+            if result.get("reload"):
+                if not await hass.config_entries.async_reload(key):
+                    raise ValueError("reload_failed")
+                _apply_areas(hass, key, [dict(domain="group", where=w, area_id=row["area_id"])
+                                        for w, row in manager.configured.items() if w in result["assign"]])
+    except ValueError as err:
+        connection.send_error(msg["id"], "group_error", str(err))
+    except Exception:
+        connection.send_error(msg["id"], "group_error", "failed")
+    else:
+        connection.send_result(msg["id"], result)
+
+
 async def async_register_panel(hass: HomeAssistant) -> None:
     """Register the admin sidebar panel once per HA process."""
     if hass.data.get(_DATA):
@@ -573,11 +655,11 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     await panel_custom.async_register_panel(
         hass, frontend_url_path="myhomeserver1", webcomponent_name="myhomeserver1-panel",
         sidebar_title="MyHome", sidebar_icon="mdi:home-automation",
-        module_url="/myhomeserver1_panel/entry.js?v=0.12.0", require_admin=True,
+        module_url="/myhomeserver1_panel/entry.js?v=1.0.0", require_admin=True,
         config_panel_domain=DOMAIN,
     )
     for handler in (ws_get, ws_save, ws_log, ws_preview, ws_import, ws_export, ws_read_export,
-                    ws_discovery_ignore, ws_scan, ws_scan_cancel, ws_monitor, ws_diagnostics_live):
+                    ws_discovery_ignore, ws_scan, ws_scan_cancel, ws_monitor, ws_diagnostics_live, ws_groups):
         websocket_api.async_register_command(hass, handler)
     from .gateway_discovery import register_discovery_command
     register_discovery_command(hass)

@@ -15,24 +15,29 @@ from .mhs1lib.devices import DeviceDef
 _LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = ["light", "switch"]
+PLATFORMS = ["light", "switch", "cover"]
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    from .bus import register_bus_command, register_group_scan
     from .gateway import register_gateway_command
     from .panel import async_register_panel
 
     hass.data.setdefault(DOMAIN, {})
     await async_register_panel(hass)
     register_gateway_command(hass)
+    register_bus_command(hass)
+    register_group_scan(hass)
     return True
 
 
 def _expected_unique_ids(entry_id: str, devices: list[DeviceDef]) -> set[str]:
     expected: set[str] = set()
     for d in devices:
-        if d.domain == "light":
+        if d.domain in ("light", "dimmer"):
             expected.add(f"{entry_id}_light_{d.where}")
+        elif d.domain in ("cover", "cover_position"):
+            expected.add(f"{entry_id}_cover_{d.where}")
         elif d.domain == "switch":
             expected.add(f"{entry_id}_switch_{d.where}")
     return expected
@@ -46,12 +51,17 @@ async def _async_cleanup_orphan_entities(
     """Remove stale light/switch entities no longer configured for this entry."""
     ent_reg = er.async_get(hass)
     expected_unique_ids = _expected_unique_ids(entry.entry_id, devices)
+    groups = getattr(hass.data.get(DOMAIN, {}).get(entry.entry_id), "groups", None)
+    if groups:
+        expected_unique_ids.update(f"{entry.entry_id}_group_{w}" for w in groups.configured)
     removed = 0
 
     for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
         if ent.platform != DOMAIN:
             continue
         if ent.domain not in PLATFORMS:
+            continue
+        if groups and not groups.available and ent.unique_id.startswith(f"{entry.entry_id}_group_"):
             continue
         if ent.unique_id in expected_unique_ids:
             continue
@@ -133,3 +143,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
             await async_remove_entry_devices(hass, entry.entry_id)
         finally:
             await async_remove_entry_discovery(hass, entry.entry_id)
+            from homeassistant.helpers.storage import Store
+            await Store(hass, 1, f"{DOMAIN}_groups_{entry.entry_id}").async_remove()

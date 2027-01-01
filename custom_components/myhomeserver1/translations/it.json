@@ -113,7 +113,7 @@
       "restore_required": "Elenco non disponibile. Incolla un backup JSON completo e non vuoto. Controlla i dispositivi prima di salvare. Per riprovare la lettura, chiudi e riapri le opzioni.",
       "json_required": "Contenuto JSON obbligatorio",
       "invalid_json": "JSON non valido",
-      "invalid_devices_payload": "Controlla la lista, gli indirizzi univoci e i tipi light o switch",
+      "invalid_devices_payload": "Controlla la lista, gli indirizzi univoci e i tipi light, dimmer, cover, cover_position o switch",
       "reimport_failed": "Importazione da file non riuscito",
       "export_failed": "Esportazione su file non riuscito",
       "verification_failed": "Alcuni dispositivi non hanno restituito uno stato valido."
@@ -125,6 +125,57 @@
       "devices_changed": "Elenco aggiornato da un’altra sessione. Riapri le opzioni prima di modificare i dispositivi.",
       "save_failed": "Salvataggio opzioni non riuscito",
       "use_panel": "Per importare o esportare una configurazione apri il pannello MyHome, sezione Dispositivi."
+    }
+  },
+  "services": {
+    "bus_command": {
+      "name": "Comandi collettivi",
+      "description": "Il comando raggiunge anche attuatori non configurati in Home Assistant. Il circuito luci può includere prese.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "scope": {
+          "name": "Destinazione"
+        },
+        "number": {
+          "name": "Numero",
+          "description": "Gruppo 1–255, ambiente 1–9. Per il generale lascia vuoto."
+        },
+        "command": {
+          "name": "Comando"
+        }
+      }
+    },
+    "scan_groups": {
+      "name": "Cerca gruppi",
+      "description": "Ricerca di sola lettura. I risultati appaiono in Scoperti senza creare entità.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "full": {
+          "name": "Ricerca completa"
+        }
+      }
+    }
+  },
+  "selector": {
+    "bus_scope": {
+      "options": {
+        "group": "Gruppo MyHome",
+        "area": "Ambiente MyHome",
+        "general": "Generale"
+      }
+    },
+    "bus_operation": {
+      "options": {
+        "lights_on": "Accendi luci",
+        "lights_off": "Spegni luci",
+        "shutters_open": "Apri tapparelle",
+        "shutters_close": "Chiudi tapparelle",
+        "shutters_stop": "Ferma tapparelle"
+      }
     }
   }
 }

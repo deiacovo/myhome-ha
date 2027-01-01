@@ -82,11 +82,19 @@ def write_export(config_dir: str, folder: str, devices: list[dict]) -> str:
     """Create an exclusive timestamped JSON file and return its absolute path."""
     if not isinstance(devices, list) or not all(isinstance(item, dict) for item in devices):
         raise ValueError("The export must contain a list of device objects")
+    return _write(config_dir, folder, devices, "devices")
+
+
+def write_groups(config_dir, folder, document):
+    return _write(config_dir, folder, document, "groups")
+
+
+def _write(config_dir, folder, devices, prefix):
     payload = (json.dumps(devices, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
     if len(payload) > MAX_EXPORT_BYTES:
         raise ValueError("Export exceeds 2 MiB")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    filename = f"devices-{timestamp}-{uuid4().hex[:12]}.json"
+    filename = f"{prefix}-{timestamp}-{uuid4().hex[:12]}.json"
     with _directory(config_dir, folder, create=True) as (directory, descriptor):
         target = filename if descriptor is not None else directory / filename
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -102,7 +110,7 @@ def write_export(config_dir: str, folder: str, devices: list[dict]) -> str:
         return str(directory / filename)
 
 
-def read_export(config_dir: str, folder: str, filename: str) -> list:
+def read_export(config_dir: str, folder: str, filename: str, *, groups=False) -> list | dict:
     """Read one JSON file from the selected export folder, up to 2 MiB."""
     if not isinstance(filename, str) or not _FILENAME.fullmatch(filename) or ".." in filename:
         raise ValueError("Choose a JSON filename from the export directory")
@@ -122,6 +130,8 @@ def read_export(config_dir: str, folder: str, filename: str) -> list:
     if len(payload) > MAX_EXPORT_BYTES:
         raise ValueError("Import exceeds 2 MiB")
     devices = json.loads(payload.decode("utf-8-sig"))
-    if not isinstance(devices, list):
+    if groups and isinstance(devices, dict):
+        return devices
+    if not isinstance(devices, list) or groups:
         raise ValueError("The JSON file must contain a list of devices")
     return devices

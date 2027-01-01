@@ -113,7 +113,7 @@
       "restore_required": "Device list unavailable. Paste a complete, non-empty JSON backup. Check the devices before saving. Close and reopen the options to retry loading the list.",
       "json_required": "JSON content is required",
       "invalid_json": "Invalid JSON",
-      "invalid_devices_payload": "Check the list, ensure addresses are unique and use light or switch as the type",
+      "invalid_devices_payload": "Check the list, ensure addresses are unique and use light, dimmer, cover, cover_position or switch as the type",
       "reimport_failed": "File import failed",
       "export_failed": "File export failed",
       "verification_failed": "Some devices did not return a valid state."
@@ -125,6 +125,57 @@
       "devices_changed": "Another session updated the list. Reopen the options before editing devices.",
       "save_failed": "Failed to save options",
       "use_panel": "To import or export a configuration, open the Devices section of the MyHome panel."
+    }
+  },
+  "services": {
+    "bus_command": {
+      "name": "Collective commands",
+      "description": "This also affects actuators outside Home Assistant. Lighting circuits may include sockets.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "scope": {
+          "name": "Destination"
+        },
+        "number": {
+          "name": "Number",
+          "description": "Group 1–255, area 1–9. Leave blank for general."
+        },
+        "command": {
+          "name": "Command"
+        }
+      }
+    },
+    "scan_groups": {
+      "name": "Find groups",
+      "description": "Read-only scan. Results appear in discovery without creating entities.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "full": {
+          "name": "Full scan"
+        }
+      }
+    }
+  },
+  "selector": {
+    "bus_scope": {
+      "options": {
+        "group": "MyHome group",
+        "area": "MyHome area",
+        "general": "General"
+      }
+    },
+    "bus_operation": {
+      "options": {
+        "lights_on": "Turn lights on",
+        "lights_off": "Turn lights off",
+        "shutters_open": "Open shutters",
+        "shutters_close": "Close shutters",
+        "shutters_stop": "Stop shutters"
+      }
     }
   }
 }

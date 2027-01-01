@@ -113,7 +113,7 @@
       "restore_required": "Lista no disponible. Pega una copia de seguridad JSON completa que contenga datos. Comprueba los dispositivos antes de guardar. Cierra y vuelve a abrir las opciones para intentar cargar la lista de nuevo.",
       "json_required": "El contenido JSON es obligatorio",
       "invalid_json": "JSON no válido",
-      "invalid_devices_payload": "Comprueba la lista, que las direcciones sean únicas y que los tipos sean light o switch",
+      "invalid_devices_payload": "Comprueba la lista, que las direcciones sean únicas y que los tipos sean light, dimmer, cover, cover_position o switch",
       "reimport_failed": "Error al importar el archivo",
       "export_failed": "Error al exportar el archivo",
       "verification_failed": "Algunos dispositivos no han devuelto un estado válido."
@@ -125,6 +125,57 @@
       "devices_changed": "Otra sesión ha actualizado la lista. Vuelve a abrir las opciones antes de editar los dispositivos.",
       "save_failed": "Error al guardar las opciones",
       "use_panel": "Para importar o exportar una configuración, abre la sección Dispositivos del panel MyHome."
+    }
+  },
+  "services": {
+    "bus_command": {
+      "name": "Comandos colectivos",
+      "description": "También afecta a actuadores fuera de Home Assistant. El circuito de iluminación puede incluir enchufes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "scope": {
+          "name": "Destino"
+        },
+        "number": {
+          "name": "Número",
+          "description": "Grupo 1–255, zona 1–9. Dejar vacío para el comando general."
+        },
+        "command": {
+          "name": "Comando"
+        }
+      }
+    },
+    "scan_groups": {
+      "name": "Buscar grupos",
+      "description": "Búsqueda de solo lectura sin crear entidades.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "full": {
+          "name": "Búsqueda completa"
+        }
+      }
+    }
+  },
+  "selector": {
+    "bus_scope": {
+      "options": {
+        "group": "Grupo MyHome",
+        "area": "Zona MyHome",
+        "general": "General"
+      }
+    },
+    "bus_operation": {
+      "options": {
+        "lights_on": "Encender luces",
+        "lights_off": "Apagar luces",
+        "shutters_open": "Abrir persianas",
+        "shutters_close": "Cerrar persianas",
+        "shutters_stop": "Detener persianas"
+      }
     }
   }
 }

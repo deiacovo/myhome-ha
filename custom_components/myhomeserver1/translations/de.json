@@ -113,7 +113,7 @@
       "restore_required": "Geräteliste nicht verfügbar. Füge eine vollständige, nicht leere JSON-Sicherung ein. Prüfe die Geräte vor dem Speichern. Schließe und öffne die Optionen erneut, um die Liste neu zu laden.",
       "json_required": "JSON-Inhalt erforderlich",
       "invalid_json": "Ungültiges JSON",
-      "invalid_devices_payload": "Prüfe die Liste auf eindeutige Adressen und die zulässigen Typen light oder switch",
+      "invalid_devices_payload": "Prüfe die Liste auf eindeutige Adressen und die zulässigen Typen light, dimmer, cover, cover_position oder switch",
       "reimport_failed": "Dateiimport fehlgeschlagen",
       "export_failed": "Dateiexport fehlgeschlagen",
       "verification_failed": "Einige Geräte haben keinen gültigen Zustand zurückgegeben."
@@ -125,6 +125,57 @@
       "devices_changed": "Eine andere Sitzung hat die Liste aktualisiert. Öffne die Optionen erneut, bevor du Geräte bearbeitest.",
       "save_failed": "Optionen konnten nicht gespeichert werden",
       "use_panel": "Öffne im MyHome-Bereich den Abschnitt Geräte, um eine Konfiguration zu importieren oder zu exportieren."
+    }
+  },
+  "services": {
+    "bus_command": {
+      "name": "Sammelbefehle",
+      "description": "Auch Aktoren außerhalb von Home Assistant reagieren. Der Lichtkreis kann Steckdosen enthalten.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "scope": {
+          "name": "Ziel"
+        },
+        "number": {
+          "name": "Nummer",
+          "description": "Gruppe 1–255, Bereich 1–9. Für die Gesamtanlage leer lassen."
+        },
+        "command": {
+          "name": "Befehl"
+        }
+      }
+    },
+    "scan_groups": {
+      "name": "Gruppen suchen",
+      "description": "Nur lesende Suche ohne Anlegen von Entitäten.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "full": {
+          "name": "Vollständige Suche"
+        }
+      }
+    }
+  },
+  "selector": {
+    "bus_scope": {
+      "options": {
+        "group": "MyHome-Gruppe",
+        "area": "MyHome-Bereich",
+        "general": "Gesamtanlage"
+      }
+    },
+    "bus_operation": {
+      "options": {
+        "lights_on": "Licht einschalten",
+        "lights_off": "Licht ausschalten",
+        "shutters_open": "Rollläden öffnen",
+        "shutters_close": "Rollläden schließen",
+        "shutters_stop": "Rollläden stoppen"
+      }
     }
   }
 }

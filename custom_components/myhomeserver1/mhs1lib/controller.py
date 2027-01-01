@@ -27,6 +27,7 @@ from .openwebnet import (
     ow_cmd_frame,
     recv_frames,
     send_frame,
+    shutter_report,
 )
 
 log = logging.getLogger(__name__)
@@ -36,8 +37,34 @@ DISCOVERY_ADDRESS = re.compile(r"[0-9]{1,8}(?:#[0-9]{1,8}){0,4}\Z")
 
 StateCallback = Callable[[str, str], None]  # (where, state)
 
+DIMMER_LEVELS = {str(n): (255 * n + 5) // 10 for n in range(2, 11)}
+
+BUS_COMMANDS = {
+    "lights_on": ("1", "1"),
+    "lights_off": ("1", "0"),
+    "shutters_open": ("2", "1"),
+    "shutters_close": ("2", "2"),
+    "shutters_stop": ("2", "0"),
+}
+
+
+def bus_address(scope: str, number: int | None) -> str:
+    """Only native local scopes. Never fall back to general on bad input."""
+    if scope == "general" and number is None:
+        return "0"
+    if type(number) is int:
+        if scope == "group" and 1 <= number <= 255:
+            return f"#{number}"
+        if scope == "area" and 1 <= number <= 9:
+            return str(number)
+    raise ValueError("Invalid MyHome scope or number")
+
+
 DOMAIN_TO_WHO = {
     "light": "1",
+    "dimmer": "1",
+    "cover": "2",
+    "cover_position": "2",
     # In this integration, switch entities are exported as HA switches
     # but use the same OpenWebNet lighting WHO as lights.
     "switch": "1",
@@ -98,6 +125,8 @@ class PendingCommand:
     deadline: float
     generation: int
     result: Future[str]
+    who: str = "1"
+    position: int | None = None
 
 
 @dataclass(frozen=True)
@@ -419,7 +448,11 @@ class OwSession(threading.Thread):
 
             if not item.result.set_running_or_notify_cancel():
                 continue
-            frame = ow_cmd_frame("1", "1" if item.payload == "ON" else "0", item.where)
+            if item.position is not None:
+                frame = f"*#2*{item.where}*#11#001*{item.position}##"
+            else:
+                what = {"ON": "1", "OFF": "0"}.get(item.payload, item.payload)
+                frame = ow_cmd_frame(item.who, what, item.where)
             try:
                 response = self.request(
                     frame,
@@ -550,12 +583,15 @@ class Mhs1Controller:
 
         # Pick a stable WHERE for CMD keepalive status requests.
         self._cmd_keepalive_where, self._cmd_keepalive_who = self._select_keepalive_target()
+        self.positions: dict[str, int] = {}
+        self.brightness: dict[str, int] = {}
         self.state: Dict[str, str] = {}  # where -> "ON"/"OFF"
         self._discovered_unknown: Dict[tuple[str, str], DiscoveredUnknownDevice] = {}
         self._discovered_unknown_lock = threading.Lock()
         self._discovery_callbacks: list[Callable[[], None]] = []
         self._discovery_limit_warned = False
 
+        self.scope_callback: Callable[[str], None] | None = None
         self._callbacks: list[StateCallback] = []
         self._connection_callbacks: list[Callable[[bool], None]] = []
         self._state_lock = threading.RLock()
@@ -637,6 +673,8 @@ class Mhs1Controller:
             self._connected = connected
             self._connection_generation += 1
             self.state.clear()
+            self.brightness.clear()
+            self.positions.clear()
             self._sync_retry_delay = max(0.2, self.cfg.sync_retry_interval_sec)
             self._next_sync_attempt = time.monotonic() + self.cfg.initial_sync_delay_sec
             with self._initial_sync_lock:
@@ -723,6 +761,15 @@ class Mhs1Controller:
     def set_switch(self, where: str, on: bool) -> Future[str]:
         return self.set_output(where, on, expected_domain="switch")
 
+    def set_positioned_cover_confirmed(self, where: str, action: str | int) -> str:
+        return self._wait_command(self.set_output(where, action, expected_domain="cover_position"))
+
+    def set_cover_confirmed(self, where: str, action: str) -> str:
+        return self._wait_command(self.set_output(where, action, expected_domain="cover"))
+
+    def set_dimmer_confirmed(self, where: str, value: bool | int) -> str:
+        return self._wait_command(self.set_output(where, value, expected_domain="dimmer"))
+
     def set_light_confirmed(self, where: str, on: bool) -> str:
         return self._wait_command(self.set_light(where, on))
 
@@ -737,15 +784,49 @@ class Mhs1Controller:
             future.cancel()
             raise CommandError("timeout") from err
 
-    def set_output(self, where: str, on: bool, expected_domain: str | None = None) -> Future[str]:
+    def set_output(self, where: str, on: bool | int | str, expected_domain: str | None = None) -> Future[str]:
         where = str(where).strip()
         domain = self.where_to_domain.get(where)
         if domain is None:
             raise ValueError(f"where={where} not configured")
         if expected_domain is not None and domain != expected_domain:
             raise ValueError(f"where={where} configured as {domain}, expected {expected_domain}")
+        position = None
+        if domain == "cover_position" and type(on) is int and 0 <= on <= 100:
+            position = on
+            payload = "POSITION"
+        elif domain in ("cover", "cover_position"):
+            if on not in ("open", "close", "stop"):
+                raise ValueError("Invalid shutter command")
+            payload = {"open": "1", "close": "2", "stop": "0"}[on]
+        elif type(on) is bool:
+            payload = "ON" if on else "OFF"
+        elif domain == "dimmer" and type(on) is int and 0 <= on <= 255:
+            # WHO 1 classic dimmers reserve WHAT 1 for plain ON.
+            payload = str(max(2, (on * 10 + 127) // 255)) if on else "OFF"
+        else:
+            raise ValueError("Invalid output value")
         if domain not in DOMAIN_TO_WHO:
             raise ValueError(f"where={where} has unsupported domain={domain}")
+        return self._enqueue(where, DOMAIN_TO_WHO[domain], payload, position)
+
+    def send_bus_command(self, scope: str, number: int | None, command: str) -> Future[str]:
+        where = bus_address(scope, number)
+        if command not in BUS_COMMANDS:
+            raise ValueError("Unsupported MyHome bus command")
+        who, what = BUS_COMMANDS[command]
+        return self._enqueue(where, who, what)
+
+    def set_group_confirmed(self, where: str, on: bool) -> str:
+        from ..groups import SCOPES
+        if where not in SCOPES or type(on) is not bool:
+            raise ValueError("Invalid group command")
+        return self._wait_command(self._enqueue(where, "1", "1" if on else "0"))
+
+    def send_bus_command_confirmed(self, scope: str, number: int | None, command: str) -> str:
+        return self._wait_command(self.send_bus_command(scope, number, command))
+
+    def _enqueue(self, where: str, who: str, payload: str, position: int | None = None) -> Future[str]:
         self._expire_commands()
         with self._state_lock:
             if not self._connected or self.stop_event.is_set():
@@ -757,9 +838,9 @@ class Mhs1Controller:
                     self.diagnostics.rejected("queue_full")
                     raise CommandError("queue_full")
                 self._cmd_queue.append(PendingCommand(
-                    where, "ON" if on else "OFF",
+                    where, payload,
                     time.monotonic() + self.cfg.command_ttl_sec,
-                    self._connection_generation, result,
+                    self._connection_generation, result, who, position,
                 ))
         return result
 
@@ -775,7 +856,7 @@ class Mhs1Controller:
         for item in devices:
             if (
                 not isinstance(item, DiscoveredUnknownDevice)
-                or item.who not in DOMAIN_TO_WHO.values()
+                or item.who != "1"
                 or not DISCOVERY_ADDRESS.fullmatch(item.where)
                 or item.last_state not in ("ON", "OFF")
                 or item.source not in ("event", "scan")
@@ -921,7 +1002,8 @@ class Mhs1Controller:
                     continue
             try:
                 self._cmd_session.request(
-                    f"*#{DOMAIN_TO_WHO[self.where_to_domain[where]]}*{where}##",
+                    (f"*#2*{where}*10##" if self.where_to_domain[where] == "cover_position"
+                     else f"*#{DOMAIN_TO_WHO[self.where_to_domain[where]]}*{where}##"),
                     valid=lambda: generation == self._connection_generation and self._connected,
                     skip_if=lambda: self.cfg.initial_sync_only_on_connect
                     and generation == self._connection_generation and self._connected
@@ -954,6 +1036,13 @@ class Mhs1Controller:
         if not frame.startswith("*"):
             return
 
+        if frame.startswith("*#2*"):
+            report = shutter_report(frame)
+            if report:
+                address, motion, position = report
+                if self.where_to_domain.get(address) == "cover_position":
+                    self._record_state(address, motion, position, "cover_position", source)
+            return
         fr = frame.strip()
         if fr.endswith("##"):
             fr = fr[:-2]
@@ -963,24 +1052,57 @@ class Mhs1Controller:
             return
 
         who, what, where = parts[0], parts[1], parts[2]
+        if (who == "1" and self.scope_callback and frame == f"*1*{what}*{where}##"
+                and re.fullmatch(r"(?:[0-9]|10)(?:#[0-9]+)*", what)
+                and re.fullmatch(r"#[1-9][0-9]{0,2}|[0-9]|00|100", where)):
+            self.scope_callback(where)
+            if where not in self.where_to_domain:
+                return
 
         domain = self.where_to_domain.get(where)
+        level = None
+        if who == "1" and what in DIMMER_LEVELS:
+            if domain not in (None, "dimmer") or frame != f"*1*{what}*{where}##":
+                return
+            level = DIMMER_LEVELS[what]
+            what = "1"
         if domain is None:
             self._track_unknown_device(who, what, where)
             return
 
         expected_who = DOMAIN_TO_WHO.get(domain or "")
-        if expected_who is not None and who == expected_who and what in ("0", "1"):
+        if who != expected_who:
+            return
+        if domain == "cover_position":
+            # Ignore command echoes. Only an actuator report confirms motion and level.
+            return
+        if domain == "cover":
+            if frame != f"*2*{what}*{where}##" or what not in ("0", "1", "2"):
+                return
+            state = {"0": "STOPPED", "1": "OPENING", "2": "CLOSING"}[what]
+        elif what in ("0", "1"):
             state = "ON" if what == "1" else "OFF"
-            with self._state_lock:
-                prev = self.state.get(where)
-                self.state[where] = state
-                if prev != state:
-                    self.diagnostics.state(source, where, prev, state)
-                    self._emit_state(where, state)
+        else:
+            return
+        self._record_state(where, state, level, domain, source)
+
+    def _record_state(self, where, state, level, domain, source):
+        with self._state_lock:
+            prev = self.state.get(where)
+            self.state[where] = state
+            levels = self.positions if domain == "cover_position" else self.brightness
+            old_level = levels.get(where)
+            if domain in ("dimmer", "cover_position"):
+                if level is None:
+                    levels.pop(where, None)
+                else:
+                    levels[where] = level
+            if prev != state or old_level != level:
+                self.diagnostics.state(source, where, prev, state)
+                self._emit_state(where, state)
 
     def _track_unknown_device(self, who: str, what: str, where: str) -> None:
-        if who not in DOMAIN_TO_WHO.values() or not DISCOVERY_ADDRESS.fullmatch(where):
+        if who != "1" or not DISCOVERY_ADDRESS.fullmatch(where):
             return
         if what not in ("0", "1") or where in self.configured_where:
             return

@@ -14,6 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from .const import DOMAIN
 if TYPE_CHECKING:
     from .discovery_store import DiscoveryStore
+    from .groups import Groups
 from .mhs1lib.devices import DeviceDef
 from .mhs1lib.controller import CommandError, Mhs1Controller, ControllerConfig
 from .mhs1lib.openwebnet import Mhs1ConnParams
@@ -40,6 +41,7 @@ COMMAND_ERRORS = {
 class Mhs1Runtime:
     controller: Mhs1Controller
     discovery: DiscoveryStore | None = None
+    groups: Groups | None = None
     stop_unsub: Callable[[], None] | None = None
     stopped: bool = False
     stop_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
@@ -53,7 +55,7 @@ class Mhs1Runtime:
 
         if self.stopped or self.stop_lock.locked() or not self.controller.connected:
             raise HomeAssistantError("Gateway non connesso.")
-        if self.scan_cancel is not None:
+        if self.scan_cancel is not None or (self.groups and (self.groups.job or self.groups.lock.locked())):
             raise HomeAssistantError("Ricerca già in corso su questo gateway.")
         cancel = Event()
         # A general status request can also produce EVT frames before CMD
@@ -99,10 +101,20 @@ class Mhs1Runtime:
             self.scan_cancel = None
 
     async def async_set_output(
-        self, hass: HomeAssistant, where: str, on: bool, domain: str
+        self, hass: HomeAssistant, where: str, on: bool | int | str, domain: str
     ) -> None:
-        if domain == "light":
+        if domain == "group":
+            if not self.groups or where not in self.groups.configured:
+                raise HomeAssistantError("Unknown group")
+            command = self.controller.set_group_confirmed
+        elif domain == "light":
             command = self.controller.set_light_confirmed
+        elif domain == "cover_position":
+            command = self.controller.set_positioned_cover_confirmed
+        elif domain == "cover":
+            command = self.controller.set_cover_confirmed
+        elif domain == "dimmer":
+            command = self.controller.set_dimmer_confirmed
         elif domain == "switch":
             command = self.controller.set_switch_confirmed
         else:
@@ -174,6 +186,13 @@ async def async_create_runtime(
     discovery = DiscoveryStore(hass, entry_id, ctl)
     await discovery.async_load()
 
+    from homeassistant.helpers.storage import Store
+    from .groups import Groups
+
+    groups = Groups(hass, ctl, Store(hass, 1, f"{DOMAIN}_groups_{entry_id}"))
+    await groups.load()
+    ctl.scope_callback = lambda w: loop.call_soon_threadsafe(groups.observe, w)
+
     def on_discovery() -> None:
         loop.call_soon_threadsafe(discovery.changed)
 
@@ -183,7 +202,7 @@ async def async_create_runtime(
     await hass.async_add_executor_job(ctl.start)
 
     _LOGGER.info("MHS1 runtime started (host=%s port=%s devices=%d)", host, port, len(devices))
-    runtime = Mhs1Runtime(controller=ctl, discovery=discovery)
+    runtime = Mhs1Runtime(controller=ctl, discovery=discovery, groups=groups)
 
     async def on_shutdown(event) -> None:
         runtime.stop_unsub = None
@@ -207,6 +226,11 @@ async def async_stop_runtime(hass: HomeAssistant, rt: Mhs1Runtime) -> None:
             rt.stop_unsub()
             rt.stop_unsub = None
         await hass.async_add_executor_job(rt.controller.stop)
+        if rt.groups is not None:
+            try:
+                await rt.groups.close()
+            except Exception:
+                _LOGGER.exception("Failed to persist group observations on shutdown")
         if rt.discovery is not None:
             await rt.discovery.async_close()
         rt.stopped = True

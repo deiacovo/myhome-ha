@@ -113,7 +113,7 @@
       "restore_required": "Liste indisponible. Collez une sauvegarde JSON complète et non vide. Vérifiez les appareils avant d’enregistrer. Fermez puis rouvrez les options pour réessayer de charger la liste.",
       "json_required": "Le contenu JSON est obligatoire",
       "invalid_json": "JSON non valide",
-      "invalid_devices_payload": "Vérifiez la liste, l’unicité des adresses et les types autorisés (light ou switch)",
+      "invalid_devices_payload": "Vérifiez la liste, l’unicité des adresses et les types autorisés (light, dimmer, cover, cover_position ou switch)",
       "reimport_failed": "Échec de l’importation du fichier",
       "export_failed": "Échec de l’exportation du fichier",
       "verification_failed": "Certains appareils n’ont pas renvoyé d’état valide."
@@ -125,6 +125,57 @@
       "devices_changed": "Une autre session a mis à jour la liste. Rouvrez les options avant de modifier les appareils.",
       "save_failed": "Échec de l’enregistrement des options",
       "use_panel": "Pour importer ou exporter une configuration, ouvrez la section Appareils du panneau MyHome."
+    }
+  },
+  "services": {
+    "bus_command": {
+      "name": "Commandes collectives",
+      "description": "Les actionneurs absents de Home Assistant sont aussi concernés. Le circuit d’éclairage peut inclure des prises.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "scope": {
+          "name": "Destination"
+        },
+        "number": {
+          "name": "Numéro",
+          "description": "Groupe 1–255, zone 1–9. Laisser vide pour la commande générale."
+        },
+        "command": {
+          "name": "Commande"
+        }
+      }
+    },
+    "scan_groups": {
+      "name": "Rechercher des groupes",
+      "description": "Recherche en lecture seule sans création d’entités.",
+      "fields": {
+        "config_entry_id": {
+          "name": "MyHomeServer1"
+        },
+        "full": {
+          "name": "Recherche complète"
+        }
+      }
+    }
+  },
+  "selector": {
+    "bus_scope": {
+      "options": {
+        "group": "Groupe MyHome",
+        "area": "Zone MyHome",
+        "general": "Général"
+      }
+    },
+    "bus_operation": {
+      "options": {
+        "lights_on": "Allumer les lumières",
+        "lights_off": "Éteindre les lumières",
+        "shutters_open": "Ouvrir les volets",
+        "shutters_close": "Fermer les volets",
+        "shutters_stop": "Arrêter les volets"
+      }
     }
   }
 }

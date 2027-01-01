@@ -12,6 +12,7 @@ from .openwebnet import (
     Mhs1ConnParams,
     open_authenticated_socket,
     send_frame,
+    shutter_report,
 )
 
 
@@ -24,7 +25,7 @@ MAX_FRAMES_PER_DEVICE = 64
 _ADDRESS = re.compile(r"[0-9]{1,8}(?:#[0-9]{1,8}){0,4}\Z")
 
 
-def _read_status(sock: socket.socket, address: str, deadline: float) -> tuple[str, bool]:
+def _read_status(sock: socket.socket, address: str, deadline: float, cover: bool = False, advanced: bool = False) -> tuple[str, bool]:
     """Return the result and whether the session remains safe to reuse."""
     buffer = b""
     state = None
@@ -51,7 +52,14 @@ def _read_status(sock: socket.socket, address: str, deadline: float) -> tuple[st
                 return "nack", not buffer
             if text == ACK:
                 return state or "no_state", not buffer
-            if text == f"*1*1*{address}##":
+            if advanced:
+                report = shutter_report(text)
+                if report and report[0] == address:
+                    state = "verified"
+            elif cover:
+                if any(text == f"*2*{what}*{address}##" for what in ("0", "1", "2")):
+                    state = "verified"
+            elif any(text == f"*1*{what}*{address}##" for what in range(1, 11)):
                 state = "on"
             elif text == f"*1*0*{address}##":
                 state = "off"
@@ -61,7 +69,7 @@ def _read_status(sock: socket.socket, address: str, deadline: float) -> tuple[st
             return "no_state", False
 
 
-def probe_devices(params: Mhs1ConnParams, addresses: list[str]) -> dict[str, str]:
+def probe_devices(params: Mhs1ConnParams, addresses: list[str], covers: set[str] | None = None, positioned: set[str] | None = None) -> dict[str, str]:
     """Verify addresses using status queries, without changing an output.
 
     Success requires a matching binary state followed by ACK. An ACK alone
@@ -102,8 +110,11 @@ def probe_devices(params: Mhs1ConnParams, addresses: list[str]) -> dict[str, str
             device_deadline = time.monotonic() + min(DEVICE_TIMEOUT_SEC, remaining)
             try:
                 sock.settimeout(min(DEVICE_TIMEOUT_SEC, remaining))
-                send_frame(sock, f"*#1*{address}##")
-                result, reusable = _read_status(sock, address, device_deadline)
+                cover = bool(covers and address in covers)
+                advanced = bool(positioned and address in positioned)
+                query = f"*#2*{address}*10##" if advanced else f"*#{2 if cover else 1}*{address}##"
+                send_frame(sock, query)
+                result, reusable = _read_status(sock, address, device_deadline, cover, advanced)
             except (TimeoutError, socket.timeout):
                 result, reusable = "timeout", False
             except OSError:

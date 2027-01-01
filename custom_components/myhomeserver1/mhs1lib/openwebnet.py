@@ -5,12 +5,31 @@ import hashlib
 import hmac
 import logging
 import random
+import re
 import socket
 import string
 from dataclasses import dataclass
 from typing import Generator, Optional
 
-#log = logging.getLogger("standalone_mhs1.ow")
+# WHO 2 dimension 10, short and full reports. Dimension 11 is a target only.
+_SHUTTER_STATUS = re.compile(
+    r"\*#2\*([0-9]{2,4})\*10\*(1[0-4])\*([0-9]{1,3})(?:\*[0-9]{1,3}\*[0-9]{1,3})?##"
+)
+
+
+def shutter_report(frame: str) -> tuple[str, str, int | None] | None:
+    match = _SHUTTER_STATUS.fullmatch(frame)
+    if not match:
+        return None
+    address, code, raw = match.groups()
+    position = int(raw)
+    if position > 100 and position != 255:
+        return None
+    motion = {"10": "STOPPED", "11": "OPENING", "13": "OPENING",
+              "12": "CLOSING", "14": "CLOSING"}[code]
+    return address, motion, None if position == 255 else position
+
+
 log = logging.getLogger(__name__)
 
 

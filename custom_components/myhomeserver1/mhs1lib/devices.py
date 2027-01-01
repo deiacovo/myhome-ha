@@ -34,8 +34,10 @@ def normalize_devices(data: Any) -> List[DeviceDef]:
         seen.add(where)
 
         domain = str(d.get("domain", "")).strip().lower()
-        if domain not in ("light", "switch"):
+        if domain not in ("light", "switch", "dimmer", "cover", "cover_position"):
             raise ValueError(f"Unsupported domain at device {index}")
+        if domain in ("cover", "cover_position") and not re.fullmatch(r"(?:[1-9][1-9]|[0-9]{2}(?:0[1-9]|1[0-5]))", where):
+            raise ValueError("Cover requires an individual point address")
         name = d.get("name", "")
         if not isinstance(name, str):
             raise ValueError(f"Invalid name at device {index}")

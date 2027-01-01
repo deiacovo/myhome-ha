@@ -23,7 +23,7 @@ MAX_FRAME_BYTES = 128
 MAX_TOTAL_BYTES = 1024 * 1024
 MAX_FRAMES = 8192
 MAX_DEVICES = 2000
-_STATUS = re.compile(r"\*1\*([01])\*([0-9]{1,8}(?:#[0-9]{1,8}){0,4})##\Z")
+_STATUS = re.compile(r"\*1\*([0-9]|10)\*([0-9]{1,8}(?:#[0-9]{1,8}){0,4})##\Z")
 
 
 def scan_lighting(
@@ -112,7 +112,7 @@ def scan_lighting(
                     continue
                 if where not in results and len(results) >= MAX_DEVICES:
                     return "incomplete", results
-                results[where] = "ON" if state == "1" else "OFF"
+                results[where] = "ON" if state != "0" else "OFF"
             if len(buffer) > MAX_FRAME_BYTES:
                 return "incomplete", results
     except (TimeoutError, socket.timeout):

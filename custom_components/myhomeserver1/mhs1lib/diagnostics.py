@@ -226,12 +226,12 @@ class Diagnostics:
                 self._logger.info("MHS1 %s RX frame=%s", session.upper(), frame)
 
     def state(self, session: str, where: str, previous: str | None, state: str) -> None:
-        if session not in ("cmd", "evt", "unknown") or not _ADDRESS.fullmatch(where) or state not in ("ON", "OFF"):
+        if session not in ("cmd", "evt", "unknown") or not _ADDRESS.fullmatch(where) or state not in ("ON", "OFF", "OPENING", "CLOSING", "STOPPED"):
             return
         with self._lock:
             self._counters["state_changes"] += 1
             if self._enabled(1, where):
-                self._logger.info("MHS1 %s STATE WHERE=%s %s -> %s", session.upper(), where, previous if previous in ("ON", "OFF") else "UNKNOWN", state)
+                self._logger.info("MHS1 %s STATE WHERE=%s %s -> %s", session.upper(), where, previous if previous in ("ON", "OFF", "OPENING", "CLOSING", "STOPPED") else "UNKNOWN", state)
 
     def cmd_idle_close(self) -> None:
         """A clean peer EOF with no outstanding request, not a diagnosis of its cause."""

@@ -1,0 +1,46 @@
+bus_command:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: myhomeserver1
+    scope:
+      required: true
+      selector:
+        select:
+          options:
+            - group
+            - area
+            - general
+          translation_key: bus_scope
+    number:
+      selector:
+        number:
+          min: 1
+          max: 255
+          step: 1
+          mode: box
+    command:
+      required: true
+      selector:
+        select:
+          options:
+            - lights_on
+            - lights_off
+            - shutters_open
+            - shutters_close
+            - shutters_stop
+          translation_key: bus_operation
+
+scan_groups:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: myhomeserver1
+    full:
+      default: false
+      selector:
+        boolean: {}
